@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0F4C45">
+<title>Greffe &amp; Moi (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--g:#0F4C45;--a:#F2A65A;--bg:#F7F5EF;--ink:#1D2B28;--mut:#4F5D59;--line:#E4E0D5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#E9E6DD;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+.app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);display:flex;flex-direction:column}
+header{background:var(--g);color:#fff;padding:16px 20px;display:flex;align-items:center;gap:10px}
+header b{font:800 18px Manrope,sans-serif}
+header small{margin-left:auto;font-size:12px;background:var(--a);color:#0F2A27;border-radius:6px;padding:2px 8px;font-weight:600}
+main{flex:1;padding:20px;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:Manrope,sans-serif;margin:0;color:#0F2A27;line-height:1.15}
+h1{font-size:26px}h2{font-size:20px}h3{font-size:16px}
+p{margin:0}
+.mut{color:var(--mut);font-size:14px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border:0;border-radius:16px;background:var(--g);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer;padding:0 18px;width:100%}
+.btn.alt{background:#fff;color:var(--g);border:1.5px solid #CFD8D3}
+.btn.big{min-height:110px;font-size:18px;flex-direction:column;border-radius:24px}
+.btn:focus-visible,.chip:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 16px;border-radius:999px;font:500 15px Inter,sans-serif;cursor:pointer;background:#fff;color:var(--ink);border:1.5px solid #CFD8D3}
+.chip[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+.card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:8px}
+input[type=text],input[type=search]{min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 16px;font:16px Inter,sans-serif;width:100%;background:#fff}
+.row{display:flex;gap:10px}
+.item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit;min-height:60px}
+.item img,.ph{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#EEF2F0;flex:none}
+#reader{border-radius:20px;overflow:hidden;background:#0D1C1A;min-height:260px}
+.verdict{display:flex;align-items:center;gap:14px;border-radius:20px;padding:16px}
+.verdict .ic{width:52px;height:52px;border-radius:14px;color:#fff;display:flex;align-items:center;justify-content:center;font:800 24px Manrope;flex:none}
+.verdict strong{font:800 22px Manrope;display:block}
+.ok{background:#E3F3EA}.ok .ic{background:#1E6B45}.ok strong{color:#1E6B45}
+.warn{background:#FCEFD9}.warn .ic{background:#8A4B00}.warn strong{color:#8A4B00}
+.no{background:#FBE4E2}.no .ic{background:#B3261E}.no strong{color:#B3261E}
+.unk{background:#EEF2F0}.unk .ic{background:#4F5D59}.unk strong{color:#4F5D59}
+.reason{border-left:0;padding:12px;border-radius:14px;background:#F7F5EF}
+.ex{display:inline-block;font:600 11px Inter;letter-spacing:.04em;text-transform:uppercase;color:#7A4A00;background:#FCEFD9;border-radius:6px;padding:3px 7px}
+.warnbox{font-size:12px;color:var(--mut);text-align:center}
+.err{color:#B3261E;font-size:14px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+<header><b>Greffe &amp; Moi</b><small>Prototype</small></header>
+<main id="v"></main>
+</div>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+{
+const OFF = 'https://world.openfoodfacts.org';
+const FIELDS = 'code,product_name,product_name_fr,brands,ingredients_text_fr,ingredients_text,nutriments,allergens_tags,labels_tags,categories_tags,image_front_small_url';
+const OPTS = {
+  graft: ['Rein','Foie','Cœur','Poumon','Pancréas','Autre'],
+  treats: ['Tacrolimus','Ciclosporine','Mycophénolate','Corticoïdes'],
+  diets: ['Pauvre en sel','Pauvre en sucre'],
+  allergies: ['Gluten','Arachide','Lait','Fruits à coque','Œuf','Soja']
+};
+const ALLERGEN_TAG = {'Gluten':'en:gluten','Arachide':'en:peanuts','Lait':'en:milk','Fruits à coque':'en:nuts','Œuf':'en:eggs','Soja':'en:soybeans'};
+const P = {graft:'Rein', treats:['Tacrolimus'], diets:['Pauvre en sel'], allergies:[]};
+const PKEY = 'gm_profile';
+let hasProfile = false;
+try{ const sp = JSON.parse(localStorage.getItem(PKEY) || 'null'); if(sp){ Object.assign(P, sp); hasProfile = true; } }catch(e){}
+function saveProfile(){ try{ localStorage.setItem(PKEY, JSON.stringify(P)); }catch(e){} }
+let scanner = null, last = null;
+const v = document.getElementById('v');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+function stopScan(){ if(scanner){ const s = scanner; scanner = null; s.stop().catch(()=>{}).finally(()=>{ try{s.clear()}catch(e){} }); } }
+
+function profileLine(){
+  return 'Greffe ' + P.graft.toLowerCase() + (P.treats.length ? ' · ' + P.treats.join(', ') : '') + (P.diets.length ? ' · ' + P.diets.join(', ').toLowerCase() : '') + (P.allergies.length ? ' · allergie : ' + P.allergies.join(', ').toLowerCase() : '');
+}
+
+/* ---------- Écran profil ---------- */
+function showProfile(){
+  stopScan();
+  const group = (key, title, single) => `<div style="display:flex;flex-direction:column;gap:10px"><h3>${title}</h3><div class="chips">${OPTS[key].map(o => `<button class="chip" data-k="${key}" data-v="${esc(o)}" data-s="${single?1:0}" aria-pressed="${single ? P[key]===o : P[key].includes(o)}">${esc(o)}</button>`).join('')}</div></div>`;
+  v.innerHTML = `<h1>Ton profil</h1><p class="mut">Il sert à personnaliser chaque verdict. Il reste uniquement sur ce téléphone : il n'est jamais envoyé sur internet.</p>
+  ${group('graft','Type de greffe',true)}${group('treats','Traitement',false)}${group('diets','Régime prescrit',false)}${group('allergies','Allergies',false)}
+  <button class="btn" id="save">Continuer</button>`;
+  v.querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    const k = b.dataset.k, val = b.dataset.v;
+    if(b.dataset.s === '1'){ P[k] = val; v.querySelectorAll(`.chip[data-k="${k}"]`).forEach(x => x.setAttribute('aria-pressed', x === b)); }
+    else { P[k] = P[k].includes(val) ? P[k].filter(x => x !== val) : P[k].concat(val); b.setAttribute('aria-pressed', P[k].includes(val)); }
+  });
+  document.getElementById('save').onclick = () => { saveProfile(); showHome(); };
+}
+
+/* ---------- Accueil ---------- */
+function showHome(){
+  stopScan();
+  v.innerHTML = `<div><p class="mut">Ton profil</p><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><button class="chip" id="edit" style="margin-top:8px">Modifier</button></div>
+  <p class="mut" id="net"></p>
+  <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
+  <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
+  <form id="searchForm" class="card"><label for="q" style="font-weight:600">Chercher un produit par son nom</label><div class="row"><input type="search" id="q" placeholder="Ex. camembert, jus de pamplemousse" autocomplete="off"><button class="btn" style="width:auto">Chercher</button></div></form>
+  <p class="warnbox">Règles d'exemple, non validées par un médecin. Ne remplace pas l'avis de ton équipe médicale.</p>`;
+  netStatus();
+  document.getElementById('edit').onclick = showProfile;
+  document.getElementById('scan').onclick = showScan;
+  document.getElementById('codeForm').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.replace(/\D/g,''); if(c) lookup(c); };
+  document.getElementById('searchForm').onsubmit = e => { e.preventDefault(); const q = document.getElementById('q').value.trim(); if(q) search(q); };
+}
+
+/* ---------- Scan caméra ---------- */
+function showScan(){
+  v.innerHTML = `<h2>Scanner</h2><p class="mut">Place le code-barres du produit dans le cadre.</p><div id="reader"></div><p id="scanMsg" class="mut"></p><button class="btn alt" id="back">Annuler</button>`;
+  document.getElementById('back').onclick = showHome;
+  const msg = document.getElementById('scanMsg');
+  if(!window.Html5Qrcode){ msg.innerHTML = '<span class="err">Le lecteur de code-barres n\'a pas pu se charger. Vérifie ta connexion, ou tape le numéro à la main.</span>'; return; }
+  const F = Html5QrcodeSupportedFormats;
+  scanner = new Html5Qrcode('reader', {formatsToSupport:[F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose:false});
+  scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260, height:140}}, code => { stopScan(); lookup(code); }, () => {})
+    .catch(() => { scanner = null; msg.innerHTML = '<span class="err">Impossible d\'ouvrir la caméra. Autorise l\'accès à la caméra pour ce site, ou tape le numéro à la main depuis l\'accueil.</span>'; });
+}
+
+/* ---------- Appels Open Food Facts ---------- */
+function loading(t){ stopScan(); v.innerHTML = `<p class="mut">${esc(t)}</p>`; }
+function fail(t){ v.innerHTML = `<p class="err">${esc(t)}</p><button class="btn" id="back">Retour à l'accueil</button>`; document.getElementById('back').onclick = showHome; }
+
+/* ---------- Mémoire hors ligne des produits (pas de données de santé) ---------- */
+const STORE = 'gm_products';
+function getCache(){ try{ return JSON.parse(localStorage.getItem(STORE) || '{}'); }catch(e){ return {}; } }
+function putCache(p){ try{ const c = getCache(); c[p.code] = {p, t:Date.now()}; const ks = Object.keys(c); if(ks.length > 500){ ks.sort((a,b) => c[a].t - c[b].t).slice(0, ks.length - 500).forEach(k => delete c[k]); } localStorage.setItem(STORE, JSON.stringify(c)); }catch(e){} }
+
+async function lookup(code){
+  const hit = getCache()[code];
+  if(hit){ showResult(hit.p, code, true); refresh(code); return; }
+  if(!navigator.onLine) return fail('Pas de réseau, et ce produit n\'a jamais été scanné sur ce téléphone. Réessaie quand tu as du réseau.');
+  loading('Recherche du produit ' + code + '…');
+  try{
+    const r = await fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
+    if(r.status === 404){ return fail('Ce produit n\'est pas encore dans la base Open Food Facts (code ' + code + ').'); }
+    if(!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    if(!j.product || j.status === 0) return fail('Ce produit n\'est pas encore dans la base Open Food Facts (code ' + code + ').');
+    j.product.code = j.product.code || code; putCache(j.product);
+    showResult(j.product, code);
+  }catch(e){ fail(navigator.onLine ? 'La base Open Food Facts ne répond pas pour le moment. Réessaie dans une minute.' : 'Pas de réseau, et ce produit n\'a jamais été scanné sur ce téléphone.'); }
+}
+async function refresh(code){
+  if(!navigator.onLine) return;
+  try{ const r = await fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`); if(r.ok){ const j = await r.json(); if(j.product){ j.product.code = j.product.code || code; putCache(j.product); } } }catch(e){}
+}
+
+async function search(q){
+  loading('Recherche de « ' + q + ' »…');
+  try{
+    const r = await fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&json=1&page_size=12&lc=fr&cc=fr&fields=${FIELDS}`);
+    if(!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    const list = (j.products || []).filter(p => p.product_name_fr || p.product_name);
+    v.innerHTML = `<h2>Résultats pour « ${esc(q)} »</h2>${list.length ? '' : '<p class="mut">Aucun produit trouvé.</p>'}<div id="list" style="display:flex;flex-direction:column;gap:8px"></div><button class="btn alt" id="back">Retour</button>`;
+    const box = document.getElementById('list');
+    list.forEach(p => {
+      const b = document.createElement('button'); b.className = 'item';
+      b.innerHTML = (p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}">` : '<span class="ph"></span>') + `<span><span style="display:block;font-weight:600">${esc(p.product_name_fr || p.product_name)}</span><span class="mut">${esc(p.brands || '')}</span></span>`;
+      b.onclick = () => { if(p.code) putCache(p); showResult(p, p.code); };
+      box.appendChild(b);
+    });
+    document.getElementById('back').onclick = showHome;
+  }catch(e){ fail('La recherche ne répond pas pour le moment (la base limite le nombre de recherches par minute). Réessaie un peu plus tard.'); }
+}
+
+/* ---------- Règles d'EXEMPLE (à faire valider par l'équipe médicale) ---------- */
+function analyse(p){
+  const name = norm((p.product_name_fr || p.product_name || '') + ' ' + (p.categories_tags || []).join(' '));
+  const ingr = norm(p.ingredients_text_fr || p.ingredients_text || '');
+  const all = name + ' ' + ingr;
+  const n = p.nutriments || {};
+  const out = [];
+  const anti = P.treats.includes('Tacrolimus') || P.treats.includes('Ciclosporine');
+  if(/pamplemousse|grapefruit|pomelo/.test(all)){
+    out.push(anti
+      ? {lvl:'no', why:'Contient du pamplemousse (ou pomelo). Il peut faire varier la quantité de tacrolimus ou de ciclosporine dans le sang.', alt:'Un jus d\'orange ou de pomme.'}
+      : {lvl:'warn', why:'Contient du pamplemousse (ou pomelo), qui interagit avec certains médicaments. Demande à ton équipe si c\'est un problème avec ton traitement.', alt:'Un jus d\'orange ou de pomme.'});
+  }
+  if(/lait cru|raw milk/.test(all) || (p.labels_tags || []).some(t => /lait.?cru|raw.?milk/.test(norm(t)))){
+    out.push({lvl:'no', why:'Fabriqué au lait cru : risque de listeria, une bactérie plus dangereuse quand les défenses sont baissées par le traitement.', alt:'Le même fromage au lait pasteurisé.'});
+  }
+  if(/fume/.test(name) && /saumon|truite|poisson|hareng|maquereau|fish|salmon/.test(name)){
+    out.push({lvl:'warn', why:'Poisson fumé, non cuit : il peut porter la listeria.', alt:'Le même poisson bien cuit.'});
+  }
+  if(/sushi|tartare|carpaccio|surimi cru/.test(name)){
+    out.push({lvl:'warn', why:'Produit cru : risque d\'infection alimentaire.', alt:'Une version cuite.'});
+  }
+  const salt = Number(n.salt_100g);
+  if(P.diets.includes('Pauvre en sel') && salt > 1.5){
+    out.push({lvl:'warn', why:`Riche en sel : ${salt.toFixed(1).replace('.',',')} g pour 100 g (repère « élevé » : plus de 1,5 g). Ton régime est pauvre en sel.`, alt:'Une version « réduit en sel », ou une plus petite portion.'});
+  }
+  const sug = Number(n.sugars_100g);
+  if((P.diets.includes('Pauvre en sucre') || P.treats.includes('Corticoïdes')) && sug > 22.5){
+    out.push({lvl:'warn', why:`Très sucré : ${sug.toFixed(1).replace('.',',')} g de sucres pour 100 g (repère « élevé » : plus de 22,5 g).` + (P.treats.includes('Corticoïdes') ? ' Les corticoïdes peuvent faire monter le sucre dans le sang.' : ''), alt:'Une version sans sucre ajouté.'});
+  }
+  const tags = p.allergens_tags || [];
+  P.allergies.forEach(a => { if(tags.includes(ALLERGEN_TAG[a])) out.push({lvl:'no', why:`Contient un allergène de ton profil : ${a.toLowerCase()}.`, alt:'Cherche un produit équivalent sans cet allergène.'}); });
+  const incomplete = !ingr && isNaN(salt) && isNaN(sug);
+  const rank = {no:3, warn:2, ok:1};
+  let lvl = out.length ? out.reduce((m, r) => rank[r.lvl] > rank[m] ? r.lvl : m, 'ok') : (incomplete ? 'unk' : 'ok');
+  return {lvl, reasons:out, incomplete};
+}
+
+function showResult(p, code, fromCache){
+  stopScan();
+  const a = analyse(p);
+  const L = {ok:['✓','Autorisé','Rien de signalé par les règles d\'exemple.'], warn:['!','Déconseillé','À limiter ou à éviter.'], no:['✕','Interdit','À éviter avec ton profil.'], unk:['?','Infos incomplètes','La fiche du produit est trop vide pour juger.']}[a.lvl];
+  const name = p.product_name_fr || p.product_name || 'Produit sans nom';
+  v.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}" style="width:64px;height:64px;border-radius:14px;object-fit:cover">` : ''}<div><h2>${esc(name)}</h2><p class="mut">${esc(p.brands || '')}${code ? ' · ' + esc(code) : ''}</p></div></div>
+  ${fromCache ? '<p class="mut">Produit déjà scanné : verdict disponible même sans réseau.</p>' : ''}<div class="verdict ${a.lvl}"><span class="ic" aria-hidden="true">${L[0]}</span><div><strong>${L[1]}</strong><span class="mut">${L[2]}</span></div></div>
+  <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}<p class="mut">Selon ton profil : ${esc(profileLine())}</p></div>
+  ${a.reasons.length ? `<div class="card" style="background:#E3EEEB;border-color:#CFE0DB"><h3 style="color:var(--g)">Plutôt ceci</h3>${[...new Set(a.reasons.map(r => r.alt))].map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+  <div class="row"><button class="btn alt" id="home">Accueil</button><button class="btn" id="again">Scanner un autre</button></div>
+  <p class="warnbox">Données : Open Food Facts (base collaborative, peut contenir des erreurs). Règles d'exemple non validées médicalement. Ne remplace pas l'avis de ton équipe médicale.</p>`;
+  document.getElementById('home').onclick = showHome;
+  document.getElementById('again').onclick = showScan;
+}
+
+function netStatus(){
+  const el = document.getElementById('net'); if(!el) return;
+  const n = Object.keys(getCache()).length;
+  el.textContent = (navigator.onLine ? 'Connecté. ' : 'Hors ligne. ') + n + ' produit(s) en mémoire sur ce téléphone, consultables sans réseau.';
+}
+addEventListener('online', netStatus); addEventListener('offline', netStatus);
+if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+hasProfile ? showHome() : showProfile();
+}
+</script>
+</body>
+</html>
