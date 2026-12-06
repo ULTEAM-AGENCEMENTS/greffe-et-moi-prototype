@@ -398,7 +398,7 @@ function showLog(){
   <form id="addLog" class="card"><h3>Nouvelle mesure</h3><p class="mut">Remplis seulement ce que tu as mesuré.</p>
   <label class="f" for="lDate">Date<input type="date" id="lDate" value="${dayPlus(0)}" max="${dayPlus(0)}" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label>
   <div class="row">${inp('lW','Poids (kg)','Ex. 68,5')}${inp('lG','Glycémie (g/L)','Ex. 1,05')}</div>
-  <div class="row">${inp('lS','Tension : haut','Ex. 13')}${inp('lD','Tension : bas','Ex. 8')}</div>
+  <div class="row">${inp('lS','Tension : haut','Ex. 130')}${inp('lD','Tension : bas','Ex. 80')}</div>
   <label class="f" for="lN">Note (facultatif)<input type="text" id="lN" placeholder="Ex. mesuré au réveil"></label>
   <button class="btn">Enregistrer</button><p class="err" id="lErr"></p></form>
   <div style="display:flex;flex-direction:column;gap:8px">${lg.slice().reverse().slice(0, 15).map(e => `<div class="med"><span class="t" style="font-size:14px;width:64px">${esc(fmtDate(e.date))}</span><span style="flex:1;font-size:14px">${[e.w != null ? fr(e.w) + ' kg' : '', e.sys != null ? 'tension ' + fr(e.sys) + '/' + fr(e.dia) : '', e.g != null ? 'glycémie ' + fr(e.g) + ' g/L' : ''].filter(Boolean).map(esc).join(' · ')}${e.note ? '<br><span class="mut">' + esc(e.note) + '</span>' : ''}</span><button class="del" data-ldel="${esc(e.id)}" aria-label="Supprimer cette mesure">Suppr.</button></div>`).join('')}</div>
