@@ -75,11 +75,16 @@ const OPTS = {
   allergies: ['Gluten','Arachide','Lait','Fruits à coque','Œuf','Soja']
 };
 const ALLERGEN_TAG = {'Gluten':'en:gluten','Arachide':'en:peanuts','Lait':'en:milk','Fruits à coque':'en:nuts','Œuf':'en:eggs','Soja':'en:soybeans'};
-const P = {graft:'Rein', treats:['Tacrolimus'], diets:['Pauvre en sel'], allergies:[]};
-const PKEY = 'gm_profile';
-let hasProfile = false;
-try{ const sp = JSON.parse(localStorage.getItem(PKEY) || 'null'); if(sp){ Object.assign(P, sp); hasProfile = true; } }catch(e){}
-function saveProfile(){ try{ localStorage.setItem(PKEY, JSON.stringify(P)); }catch(e){} }
+const PDEF = () => ({id:'p' + Date.now(), name:'', graft:'Rein', treats:['Tacrolimus'], diets:['Pauvre en sel'], allergies:[]});
+let PROFILES = [], hasProfile = false, ACTIVE = null;
+try{ PROFILES = JSON.parse(localStorage.getItem('gm_profiles') || 'null') || []; }catch(e){}
+try{ const old = JSON.parse(localStorage.getItem('gm_profile') || 'null'); if(old && !PROFILES.length) PROFILES = [{...PDEF(), ...old, id:'p1', name:'Moi'}]; }catch(e){}
+hasProfile = PROFILES.length > 0;
+if(!PROFILES.length) PROFILES = [{...PDEF(), id:'p1', name:'Moi'}];
+try{ ACTIVE = localStorage.getItem('gm_active'); }catch(e){}
+let P = PROFILES.find(x => x.id === ACTIVE) || PROFILES[0];
+function saveProfile(){ try{ localStorage.setItem('gm_profiles', JSON.stringify(PROFILES)); localStorage.setItem('gm_active', P.id); }catch(e){} }
+const K = base => P.id === 'p1' ? base : base + '_' + P.id;
 let scanner = null, last = null;
 const v = document.getElementById('v');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -87,31 +92,38 @@ const norm = s => String(s || '').toLowerCase().replace(/œ/g, 'oe').normalize('
 
 function stopScan(){ if(scanner){ const s = scanner; scanner = null; s.stop().catch(()=>{}).finally(()=>{ try{s.clear()}catch(e){} }); } }
 
-function profileLine(){
-  return 'Greffe ' + P.graft.toLowerCase() + (P.treats.length ? ' · ' + P.treats.join(', ') : '') + (P.diets.length ? ' · ' + P.diets.join(', ').toLowerCase() : '') + (P.allergies.length ? ' · allergie : ' + P.allergies.join(', ').toLowerCase() : '');
+function profileLine(Q = P){
+  return 'Greffe ' + Q.graft.toLowerCase() + (Q.treats.length ? ' · ' + Q.treats.join(', ') : '') + (Q.diets.length ? ' · ' + Q.diets.join(', ').toLowerCase() : '') + (Q.allergies.length ? ' · allergie : ' + Q.allergies.join(', ').toLowerCase() : '');
 }
 
 /* ---------- Écran profil ---------- */
 function showProfile(){
   stopScan();
   const group = (key, title, single) => `<div style="display:flex;flex-direction:column;gap:10px"><h3>${title}</h3><div class="chips">${OPTS[key].map(o => `<button class="chip" data-k="${key}" data-v="${esc(o)}" data-s="${single?1:0}" aria-pressed="${single ? P[key]===o : P[key].includes(o)}">${esc(o)}</button>`).join('')}</div></div>`;
-  v.innerHTML = `<h1>Ton profil</h1><p class="mut">Il sert à personnaliser chaque verdict. Il reste uniquement sur ce téléphone : il n'est jamais envoyé sur internet.</p>
+  v.innerHTML = `<h1>${P.name ? 'Profil : ' + esc(P.name) : 'Nouveau profil'}</h1><p class="mut">Il sert à personnaliser chaque verdict. Il reste uniquement sur ce téléphone : il n'est jamais envoyé sur internet.</p>
+  <label class="f" for="pName">Prénom ou surnom (ex. Moi, Léo, Mamie)<input type="text" id="pName" value="${esc(P.name)}" maxlength="24" placeholder="Moi"></label>
   ${group('graft','Type de greffe',true)}${group('treats','Traitement',false)}${group('diets','Régime prescrit',false)}${group('allergies','Allergies',false)}
-  <button class="btn" id="save">Continuer</button>`;
+  <button class="btn" id="save">Continuer</button>${PROFILES.length > 1 ? '<button class="btn alt" id="delP">Supprimer ce profil</button>' : ''}<p class="err" id="delMsg"></p>`;
   v.querySelectorAll('.chip').forEach(b => b.onclick = () => {
     const k = b.dataset.k, val = b.dataset.v;
     if(b.dataset.s === '1'){ P[k] = val; v.querySelectorAll(`.chip[data-k="${k}"]`).forEach(x => x.setAttribute('aria-pressed', x === b)); }
     else { P[k] = P[k].includes(val) ? P[k].filter(x => x !== val) : P[k].concat(val); b.setAttribute('aria-pressed', P[k].includes(val)); }
   });
-  document.getElementById('save').onclick = () => { saveProfile(); showHome(); };
+  document.getElementById('save').onclick = () => { P.name = document.getElementById('pName').value.trim() || ('Profil ' + (PROFILES.indexOf(P) + 1)); saveProfile(); showHome(); };
+  const del = document.getElementById('delP');
+  if(del) del.onclick = () => {
+    if(del.dataset.ok !== '1'){ del.dataset.ok = '1'; del.textContent = 'Confirmer la suppression'; document.getElementById('delMsg').textContent = 'Le profil, ses rappels et ses contacts seront effacés de ce téléphone.'; return; }
+    ['gm_meds','gm_taken','gm_team'].forEach(b => { try{ localStorage.removeItem(K(b)); }catch(e){} });
+    PROFILES = PROFILES.filter(x => x !== P); P = PROFILES[0]; saveProfile(); showHome();
+  };
 }
 
 /* ---------- Accueil ---------- */
 function showHome(){
   stopScan();
-  v.innerHTML = `<div><p class="mut">Ton profil</p><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><button class="chip" id="edit" style="margin-top:8px">Modifier</button></div>
+  v.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px"><p class="mut">Profil actif</p><div class="chips">${PROFILES.map(x => `<button class="chip" data-pid="${esc(x.id)}" aria-pressed="${x === P}">${esc(x.name || 'Sans nom')}</button>`).join('')}<button class="chip" id="addP" aria-label="Ajouter un profil">+ Ajouter</button></div><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><div><button class="chip" id="edit">Modifier ce profil</button></div></div>
   <p class="mut" id="net"></p>
-  <div class="tiles"><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Mon équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
+  <div class="tiles"><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <form id="dishForm" class="card"><label for="dish" style="font-weight:600">Vérifier un plat fait maison</label><textarea id="dish" rows="3" placeholder="Ex. pommes de terre, poireaux, carottes, pamplemousse" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%;resize:vertical"></textarea><button class="btn">Vérifier mon plat</button></form>
@@ -122,6 +134,8 @@ function showHome(){
   document.getElementById('goMeds').onclick = showMeds;
   document.getElementById('goTeam').onclick = showTeam;
   document.getElementById('edit').onclick = showProfile;
+  v.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => { P = PROFILES.find(x => x.id === b.dataset.pid) || P; saveProfile(); showHome(); });
+  document.getElementById('addP').onclick = () => { const np = PDEF(); np.treats = []; np.diets = []; PROFILES.push(np); P = np; showProfile(); };
   document.getElementById('scan').onclick = showScan;
   document.getElementById('codeForm').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.replace(/\D/g,''); if(c) lookup(c); };
   document.getElementById('dishForm').onsubmit = e => { e.preventDefault(); const t = document.getElementById('dish').value.trim(); if(t) checkDish(t); };
@@ -189,13 +203,13 @@ async function search(q){
 }
 
 /* ---------- Règles d'EXEMPLE (à faire valider par l'équipe médicale) ---------- */
-function analyse(p){
+function analyse(p, Q = P){
   const name = norm((p.product_name_fr || p.product_name || '') + ' ' + (p.categories_tags || []).join(' '));
   const ingr = norm(p.ingredients_text_fr || p.ingredients_text || '');
   const all = name + ' ' + ingr;
   const n = p.nutriments || {};
   const out = [];
-  const anti = P.treats.includes('Tacrolimus') || P.treats.includes('Ciclosporine');
+  const anti = Q.treats.includes('Tacrolimus') || Q.treats.includes('Ciclosporine');
   if(/pamplemousse|grapefruit|pomelo/.test(all)){
     out.push(anti
       ? {lvl:'no', why:'Contient du pamplemousse (ou pomelo). Il peut faire varier la quantité de tacrolimus ou de ciclosporine dans le sang.', alt: p.dish ? 'Retire le pamplemousse de la recette, ou remplace-le par de l\'orange.' : 'Un jus d\'orange ou de pomme.'}
@@ -211,15 +225,15 @@ function analyse(p){
     out.push({lvl:'warn', why:'Produit cru : risque d\'infection alimentaire.', alt:'Une version cuite.'});
   }
   const salt = Number(n.salt_100g);
-  if(P.diets.includes('Pauvre en sel') && salt > 1.5){
+  if(Q.diets.includes('Pauvre en sel') && salt > 1.5){
     out.push({lvl:'warn', why:`Riche en sel : ${salt.toFixed(1).replace('.',',')} g pour 100 g (repère « élevé » : plus de 1,5 g). Ton régime est pauvre en sel.`, alt:'Une version « réduit en sel », ou une plus petite portion.'});
   }
   const sug = Number(n.sugars_100g);
-  if((P.diets.includes('Pauvre en sucre') || P.treats.includes('Corticoïdes')) && sug > 22.5){
-    out.push({lvl:'warn', why:`Très sucré : ${sug.toFixed(1).replace('.',',')} g de sucres pour 100 g (repère « élevé » : plus de 22,5 g).` + (P.treats.includes('Corticoïdes') ? ' Les corticoïdes peuvent faire monter le sucre dans le sang.' : ''), alt:'Une version sans sucre ajouté.'});
+  if((Q.diets.includes('Pauvre en sucre') || Q.treats.includes('Corticoïdes')) && sug > 22.5){
+    out.push({lvl:'warn', why:`Très sucré : ${sug.toFixed(1).replace('.',',')} g de sucres pour 100 g (repère « élevé » : plus de 22,5 g).` + (Q.treats.includes('Corticoïdes') ? ' Les corticoïdes peuvent faire monter le sucre dans le sang.' : ''), alt:'Une version sans sucre ajouté.'});
   }
   const tags = p.allergens_tags || [];
-  P.allergies.forEach(a => { if(tags.includes(ALLERGEN_TAG[a])) out.push({lvl:'no', why:`Contient un allergène de ton profil : ${a.toLowerCase()}.`, alt: p.dish ? 'Retire cet ingrédient ou remplace-le.' : 'Cherche un produit équivalent sans cet allergène.'}); });
+  Q.allergies.forEach(a => { if(tags.includes(ALLERGEN_TAG[a])) out.push({lvl:'no', why:`Contient un allergène de ton profil : ${a.toLowerCase()}.`, alt: p.dish ? 'Retire cet ingrédient ou remplace-le.' : 'Cherche un produit équivalent sans cet allergène.'}); });
   const incomplete = !ingr && isNaN(salt) && isNaN(sug);
   const rank = {no:3, warn:2, ok:1};
   let lvl = out.length ? out.reduce((m, r) => rank[r.lvl] > rank[m] ? r.lvl : m, 'ok') : (incomplete ? 'unk' : 'ok');
@@ -231,17 +245,17 @@ const load = (k, d) => { try{ const x = JSON.parse(localStorage.getItem(k) || 'n
 const save = (k, x) => { try{ localStorage.setItem(k, JSON.stringify(x)); }catch(e){} };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 function getMeds(){
-  let m = load('gm_meds', null);
+  let m = load(K('gm_meds'), null);
   if(!m){
     m = [];
     P.treats.forEach(t => { if(t === 'Tacrolimus' || t === 'Ciclosporine'){ m.push({name:t, time:'08:00'}, {name:t, time:'20:00'}); } else m.push({name:t, time:'08:00'}); });
     m = m.map((x, i) => ({...x, id:'m' + Date.now() + i}));
-    save('gm_meds', m);
+    save(K('gm_meds'), m);
   }
   return m.sort((a, b) => a.time.localeCompare(b.time));
 }
-function takenToday(){ const t = load('gm_taken', {}); return t[today()] || []; }
-function setTaken(id, on){ const t = load('gm_taken', {}); const d = today(); const l = t[d] || []; t[d] = on ? l.concat(id) : l.filter(x => x !== id); Object.keys(t).filter(k => k < d).sort().slice(0, -30).forEach(k => delete t[k]); save('gm_taken', t); }
+function takenToday(){ const t = load(K('gm_taken'), {}); return t[today()] || []; }
+function setTaken(id, on){ const t = load(K('gm_taken'), {}); const d = today(); const l = t[d] || []; t[d] = on ? l.concat(id) : l.filter(x => x !== id); Object.keys(t).filter(k => k < d).sort().slice(0, -30).forEach(k => delete t[k]); save(K('gm_taken'), t); }
 function nextMedLine(){
   const m = getMeds(), tk = takenToday();
   const left = m.filter(x => !tk.includes(x.id));
@@ -258,8 +272,8 @@ function showMeds(){
   <p class="mut">Dans ce prototype, les rappels s'affichent dans l'appli. Dans la vraie appli, le téléphone sonnera à l'heure de chaque prise, même appli fermée, et un proche pourra aussi recevoir le rappel.</p>
   <button class="btn alt" id="back">Retour à l'accueil</button>`;
   v.querySelectorAll('.box').forEach(b => b.onclick = () => { setTaken(b.dataset.id, b.getAttribute('aria-pressed') !== 'true'); showMeds(); });
-  v.querySelectorAll('.del').forEach(b => b.onclick = () => { save('gm_meds', getMeds().filter(x => x.id !== b.dataset.del)); showMeds(); });
-  document.getElementById('addMed').onsubmit = e => { e.preventDefault(); const n = document.getElementById('mName').value.trim(), t = document.getElementById('mTime').value; if(!n || !t) return; save('gm_meds', getMeds().concat({id:'m' + Date.now(), name:n, time:t})); showMeds(); };
+  v.querySelectorAll('.del').forEach(b => b.onclick = () => { save(K('gm_meds'), getMeds().filter(x => x.id !== b.dataset.del)); showMeds(); });
+  document.getElementById('addMed').onsubmit = e => { e.preventDefault(); const n = document.getElementById('mName').value.trim(), t = document.getElementById('mTime').value; if(!n || !t) return; save(K('gm_meds'), getMeds().concat({id:'m' + Date.now(), name:n, time:t})); showMeds(); };
   document.getElementById('back').onclick = showHome;
 }
 
@@ -269,7 +283,7 @@ function summary(){
   const m = getMeds(), tk = takenToday();
   const c = getCache();
   const recent = Object.values(c).sort((a, b) => b.t - a.t).slice(0, 10);
-  const lines = ['Résumé Greffe & Moi du ' + new Date().toLocaleDateString('fr-FR'), '', 'Profil : ' + profileLine(), '',
+  const lines = ['Résumé Greffe & Moi du ' + new Date().toLocaleDateString('fr-FR') + ' : ' + (P.name || 'profil'), '', 'Profil : ' + profileLine(), '',
     'Prises du jour : ' + (m.length ? m.map(x => x.time.replace(':','h') + ' ' + x.name + (tk.includes(x.id) ? ' (prise)' : ' (pas encore prise)')).join(' ; ') : 'aucun rappel enregistré'), '',
     'Derniers produits scannés :'];
   if(recent.length) recent.forEach(r => lines.push('- ' + (r.p.product_name_fr || r.p.product_name || r.p.code) + ' : ' + VLABEL[analyse(r.p).lvl]));
@@ -279,7 +293,7 @@ function summary(){
 }
 function showTeam(){
   stopScan();
-  const t = load('gm_team', {service:'', name:'', phone:'', email:''});
+  const t = load(K('gm_team'), {service:'', name:'', phone:'', email:''});
   const sum = summary();
   const tel = t.phone.replace(/[^\d+]/g, '');
   v.innerHTML = `<h1>Mon équipe médicale</h1>
@@ -293,7 +307,7 @@ function showTeam(){
   <div class="card"><h3>Résumé à envoyer</h3><p class="mut">Tu choisis quand et à qui l'envoyer. Il ne part jamais sans toi.</p><div class="sum" id="sum">${esc(sum)}</div>
   <div class="row"><button class="btn alt" id="copy">Copier</button>${t.email ? `<a class="btn" style="text-decoration:none" href="mailto:${esc(t.email)}?subject=${encodeURIComponent('Mon suivi alimentaire Greffe & Moi')}&body=${encodeURIComponent(sum)}">Envoyer par e-mail</a>` : ''}</div><p class="mut" id="cMsg"></p></div>
   <button class="btn alt" id="back">Retour à l'accueil</button>`;
-  document.getElementById('team').onsubmit = e => { e.preventDefault(); save('gm_team', {service:document.getElementById('tS').value.trim(), name:document.getElementById('tN').value.trim(), phone:document.getElementById('tP').value.trim(), email:document.getElementById('tE').value.trim()}); showTeam(); document.getElementById('tMsg').textContent = 'Coordonnées enregistrées sur ce téléphone.'; };
+  document.getElementById('team').onsubmit = e => { e.preventDefault(); save(K('gm_team'), {service:document.getElementById('tS').value.trim(), name:document.getElementById('tN').value.trim(), phone:document.getElementById('tP').value.trim(), email:document.getElementById('tE').value.trim()}); showTeam(); document.getElementById('tMsg').textContent = 'Coordonnées enregistrées sur ce téléphone.'; };
   document.getElementById('copy').onclick = async () => { const msg = document.getElementById('cMsg'); try{ await navigator.clipboard.writeText(sum); msg.textContent = 'Résumé copié : colle-le dans un message ou un e-mail.'; }catch(e){ msg.textContent = 'La copie n\'a pas marché : sélectionne le texte du résumé à la main.'; } };
   document.getElementById('back').onclick = showHome;
 }
@@ -320,8 +334,9 @@ function showResult(p, code, fromCache){
   const name = p.dish ? 'Mon plat fait maison' : (p.product_name_fr || p.product_name || 'Produit sans nom');
   v.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}" style="width:64px;height:64px;border-radius:14px;object-fit:cover">` : ''}<div><h2>${esc(name)}</h2><p class="mut">${p.dish ? esc(p.ingredients_text_fr) : esc(p.brands || '') + (code ? ' · ' + esc(code) : '')}</p></div></div>
   ${fromCache ? '<p class="mut">Produit déjà scanné : verdict disponible même sans réseau.</p>' : ''}<div class="verdict ${a.lvl}"><span class="ic" aria-hidden="true">${L[0]}</span><div><strong>${L[1]}</strong><span class="mut">${L[2]}</span></div></div>
-  <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}${p.dish ? '<p class="mut">Pour un plat maison, le sel et le sucre ne sont pas calculés : ils dépendent des quantités. Sale peu et goûte avant d\'ajouter du sel.</p>' : ''}<p class="mut">Selon ton profil : ${esc(profileLine())}</p></div>
+  <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}${p.dish ? '<p class="mut">Pour un plat maison, le sel et le sucre ne sont pas calculés : ils dépendent des quantités. Sale peu et goûte avant d\'ajouter du sel.</p>' : ''}<p class="mut">Selon le profil de ${esc(P.name || 'la personne')} : ${esc(profileLine())}</p></div>
   ${a.reasons.length ? `<div class="card" style="background:#E3EEEB;border-color:#CFE0DB"><h3 style="color:var(--g)">Plutôt ceci</h3>${[...new Set(a.reasons.map(r => r.alt))].map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+  ${PROFILES.length > 1 ? `<div class="card"><h3>Pour toute la famille</h3>${PROFILES.map(q => { const r = analyse(p, q); return `<p style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name || 'Sans nom')}</span><strong class="${r.lvl}" style="background:none;color:${({ok:'#1E6B45',warn:'#8A4B00',no:'#B3261E',unk:'#4F5D59'})[r.lvl]}">${VLABEL[r.lvl]}</strong></p>`; }).join('')}</div>` : ''}
   <div class="row"><button class="btn alt" id="home">Accueil</button><button class="btn" id="again">Scanner un autre</button></div>
   <p class="warnbox">Données : Open Food Facts (base collaborative, peut contenir des erreurs). Règles d'exemple non validées médicalement. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   document.getElementById('home').onclick = showHome;
