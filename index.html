@@ -322,9 +322,41 @@ function loadOcr(){
   ocrLib = new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; sc.onload = ok; sc.onerror = () => { ocrLib = null; ko(); }; document.head.appendChild(sc); });
   return ocrLib;
 }
+/* Prépare la photo : agrandie, en niveaux de gris, contraste renforcé */
+async function prepImage(file){
+  try{
+    const bmp = await createImageBitmap(file);
+    const sc = Math.min(2.5, Math.max(1, 1800 / bmp.width));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height), a = d.data;
+    let lo = 255, hi = 0; const g = new Uint8ClampedArray(a.length / 4);
+    for(let i = 0, j = 0; i < a.length; i += 4, j++){ g[j] = 0.299*a[i] + 0.587*a[i+1] + 0.114*a[i+2]; if(g[j] < lo) lo = g[j]; if(g[j] > hi) hi = g[j]; }
+    const k = 255 / Math.max(1, hi - lo);
+    for(let i = 0, j = 0; i < a.length; i += 4, j++){ const y = (g[j] - lo) * k; a[i] = a[i+1] = a[i+2] = y; }
+    x.putImageData(d, 0, 0); return c;
+  }catch(e){ return file; }
+}
+/* Mots d'ingrédients courants : sert à corriger les fautes de lecture (ex. manque -> mangue) */
+const VOCAB = ('eau sucre sel farine ble froment orge seigle avoine riz mais amidon fecule pomme pommes poire peche abricot mangue banane ananas orange citron pamplemousse pomelo raisin raisins fraise fraises framboise framboises cerise cerises myrtille myrtilles cassis kiwi figue datte noix noisette noisettes amande amandes cajou pistache arachide arachides cacahuete lait cru creme beurre fromage yaourt oeuf oeufs jaune blanc huile tournesol colza olive palme coco vinaigre moutarde poivre epices herbes ail oignon oignons echalote carotte carottes poireau poireaux tomate tomates concentre pomme terre courgette poivron champignons epinards haricots lentilles pois chiches soja tofu poulet porc boeuf dinde jambon lardons saumon thon cabillaud crevettes fume fumee chocolat cacao vanille cannelle caramel miel sirop glucose fructose dextrose maltodextrine lactose gelatine levure poudre lecithine arome aromes naturel naturels colorant conservateur acidifiant emulsifiant epaississant stabilisant antioxydant acide citrique ascorbique ingredients traces contient peut pasteurise pasteurisee entier ecreme demi concentre jus pulpe puree morceaux').split(' ');
+const VSET = new Set(VOCAB);
+function lev(a, b){ if(Math.abs(a.length - b.length) > 2) return 9; const d = Array.from({length:a.length+1}, (_, i) => [i]); for(let j = 1; j <= b.length; j++) d[0][j] = j; for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return d[a.length][b.length]; }
+function fixText(t){
+  const fixes = [];
+  const out = t.replace(/[A-Za-zÀ-ÿœŒ]{4,}/g, w => {
+    const n = norm(w); if(VSET.has(n)) return w;
+    let best = null, bd = 9;
+    for(const v of VOCAB){ if(v.length < 4) continue; const dd = lev(n, v); if(dd < bd){ bd = dd; best = v; } }
+    const max = n.length >= 9 ? 2 : 1;
+    if(best && bd <= max){ fixes.push(w + ' → ' + best); return w[0] === w[0].toUpperCase() ? best[0].toUpperCase() + best.slice(1) : best; }
+    return w;
+  });
+  return {text: out, fixes};
+}
 async function readImage(file, onProgress){
   await loadOcr();
-  const r = await Tesseract.recognize(file, 'fra', {logger: m => { if(m.status === 'recognizing text') onProgress(Math.round(m.progress * 100)); }});
+  const img = await prepImage(file);
+  const r = await Tesseract.recognize(img, 'fra', {logger: m => { if(m.status === 'recognizing text') onProgress(Math.round(m.progress * 100)); }});
   return r.data.text;
 }
 function showPhoto(code){
@@ -344,8 +376,9 @@ function showPhoto(code){
       const txt = await readImage(f, pc => { msg.textContent = 'Lecture de la photo… ' + pc + ' %'; });
       const clean = txt.replace(/\s+/g, ' ').trim();
       if(clean.length < 5){ msg.textContent = 'Je n\'ai pas réussi à lire de texte. Reprends la photo plus près, avec plus de lumière.'; return; }
-      msg.textContent = '';
-      document.getElementById('ocrText').value = clean;
+      const fx = fixText(clean);
+      msg.textContent = fx.fixes.length ? 'Corrigé automatiquement : ' + [...new Set(fx.fixes)].join(', ') + '. Vérifie quand même.' : '';
+      document.getElementById('ocrText').value = fx.text;
       form.classList.remove('hide');
     }catch(err){ msg.textContent = navigator.onLine ? 'La lecture n\'a pas fonctionné. Réessaie avec une autre photo.' : 'La lecture de photo a besoin du réseau la première fois.'; }
   };
