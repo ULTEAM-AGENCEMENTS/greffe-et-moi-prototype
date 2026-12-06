@@ -243,7 +243,7 @@ function analyse(p, Q = P){
   if(/huitre|coquillage|fruits de mer crus|oursin|bulot/.test(name)){
     out.push({lvl:'warn', why:'Coquillages ou fruits de mer crus : risque d\'infection alimentaire.', alt:'Des fruits de mer bien cuits.'});
   }
-  if(/saignant|bleu\b|rose\b|mi-cuit|mi cuit/.test(name)){
+  if(/saignant|mi-cuit|mi cuit|cuisson rosee|cuit rose/.test(name)){
     out.push({lvl:'warn', why:'Cuisson peu poussée : la viande, le poisson ou le foie gras ne sont pas cuits à cœur.', alt:'Demande une cuisson « bien cuit ».'});
   }
   if(/mousse au chocolat|tiramisu|mayonnaise maison|oeufs? (mollets?|coulants?|a la coque|poches?|brouilles? baveux)|oeuf parfait|zabaglione|sabayon/.test(name)){
