@@ -148,7 +148,7 @@ function showHome(){
   { const L = load('gm_list', []); const todo = L.filter(x => !x.done).length; const bad = L.filter(x => !x.done && itemCheck(x).lvl === 'no').length; document.getElementById('listInfo').textContent = L.length ? todo + ' article(s) à acheter' + (bad ? ', dont ' + bad + ' interdit(s) pour quelqu\'un' : '') : 'Prépare tes courses à la maison'; }
   document.getElementById('nextRdv').textContent = nextRdvLine();
   const soon = getRdv().filter(r => r.date === dayPlus(0) || r.date === dayPlus(1));
-  document.getElementById('rdvAlert').innerHTML = soon.map(r => `<p class="alert">${r.date === dayPlus(0) ? 'Aujourd\'hui' : 'Demain'} à ${esc(r.time.replace(':','h'))} : ${esc(r.type)}${r.place ? ' (' + esc(r.place) + ')' : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>`).join('');
+  document.getElementById('rdvAlert').innerHTML += soon.map(r => `<p class="alert">${r.date === dayPlus(0) ? 'Aujourd\'hui' : 'Demain'} à ${esc(r.time.replace(':','h'))} : ${esc(r.type)}${r.place ? ' (' + esc(r.place) + ')' : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>`).join('');
   document.getElementById('goTeam').onclick = showTeam;
   document.getElementById('edit').onclick = showProfile;
   v.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => { P = PROFILES.find(x => x.id === b.dataset.pid) || P; saveProfile(); showHome(); });
