@@ -183,14 +183,14 @@ function analyse(p){
   const anti = P.treats.includes('Tacrolimus') || P.treats.includes('Ciclosporine');
   if(/pamplemousse|grapefruit|pomelo/.test(all)){
     out.push(anti
-      ? {lvl:'no', why:'Contient du pamplemousse (ou pomelo). Il peut faire varier la quantité de tacrolimus ou de ciclosporine dans le sang.', alt:'Un jus d\'orange ou de pomme.'}
-      : {lvl:'warn', why:'Contient du pamplemousse (ou pomelo), qui interagit avec certains médicaments. Demande à ton équipe si c\'est un problème avec ton traitement.', alt:'Un jus d\'orange ou de pomme.'});
+      ? {lvl:'no', why:'Contient du pamplemousse (ou pomelo). Il peut faire varier la quantité de tacrolimus ou de ciclosporine dans le sang.', alt: p.dish ? 'Retire le pamplemousse de la recette, ou remplace-le par de l\'orange.' : 'Un jus d\'orange ou de pomme.'}
+      : {lvl:'warn', why:'Contient du pamplemousse (ou pomelo), qui interagit avec certains médicaments. Demande à ton équipe si c\'est un problème avec ton traitement.', alt: p.dish ? 'Retire le pamplemousse de la recette, ou remplace-le par de l\'orange.' : 'Un jus d\'orange ou de pomme.'});
   }
   if(/lait cru|raw milk/.test(all) || (p.labels_tags || []).some(t => /lait.?cru|raw.?milk/.test(norm(t)))){
-    out.push({lvl:'no', why:'Fabriqué au lait cru : risque de listeria, une bactérie plus dangereuse quand les défenses sont baissées par le traitement.', alt:'Le même fromage au lait pasteurisé.'});
+    out.push({lvl:'no', why:'Fabriqué au lait cru : risque de listeria, une bactérie plus dangereuse quand les défenses sont baissées par le traitement.', alt: p.dish ? 'Prends un fromage ou un lait pasteurisé.' : 'Le même fromage au lait pasteurisé.'});
   }
   if(/fume/.test(name) && /saumon|truite|poisson|hareng|maquereau|fish|salmon/.test(name)){
-    out.push({lvl:'warn', why:'Poisson fumé, non cuit : il peut porter la listeria.', alt:'Le même poisson bien cuit.'});
+    out.push({lvl:'warn', why:'Poisson fumé, non cuit : il peut porter la listeria.', alt: p.dish ? 'Fais bien cuire le poisson dans le plat.' : 'Le même poisson bien cuit.'});
   }
   if(/sushi|tartare|carpaccio|surimi cru/.test(name)){
     out.push({lvl:'warn', why:'Produit cru : risque d\'infection alimentaire.', alt:'Une version cuite.'});
@@ -204,7 +204,7 @@ function analyse(p){
     out.push({lvl:'warn', why:`Très sucré : ${sug.toFixed(1).replace('.',',')} g de sucres pour 100 g (repère « élevé » : plus de 22,5 g).` + (P.treats.includes('Corticoïdes') ? ' Les corticoïdes peuvent faire monter le sucre dans le sang.' : ''), alt:'Une version sans sucre ajouté.'});
   }
   const tags = p.allergens_tags || [];
-  P.allergies.forEach(a => { if(tags.includes(ALLERGEN_TAG[a])) out.push({lvl:'no', why:`Contient un allergène de ton profil : ${a.toLowerCase()}.`, alt:'Cherche un produit équivalent sans cet allergène.'}); });
+  P.allergies.forEach(a => { if(tags.includes(ALLERGEN_TAG[a])) out.push({lvl:'no', why:`Contient un allergène de ton profil : ${a.toLowerCase()}.`, alt: p.dish ? 'Retire cet ingrédient ou remplace-le.' : 'Cherche un produit équivalent sans cet allergène.'}); });
   const incomplete = !ingr && isNaN(salt) && isNaN(sug);
   const rank = {no:3, warn:2, ok:1};
   let lvl = out.length ? out.reduce((m, r) => rank[r.lvl] > rank[m] ? r.lvl : m, 'ok') : (incomplete ? 'unk' : 'ok');
