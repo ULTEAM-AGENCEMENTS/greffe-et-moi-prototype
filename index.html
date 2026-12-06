@@ -132,6 +132,7 @@ function showHome(){
   <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
+  <button class="btn alt" id="goMenu">Au restaurant : vérifier un menu</button>
   <button class="btn alt" id="goPhoto">Photographier une liste d'ingrédients</button>
   <form id="dishForm" class="card"><label for="dish" style="font-weight:600">Vérifier un plat fait maison</label><textarea id="dish" rows="3" placeholder="Ex. pommes de terre, poireaux, carottes, pamplemousse" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%;resize:vertical"></textarea><button class="btn">Vérifier mon plat</button></form>
   <form id="searchForm" class="card"><label for="q" style="font-weight:600">Chercher un produit par son nom</label><div class="row"><input type="search" id="q" placeholder="Ex. camembert, jus de pamplemousse" autocomplete="off"><button class="btn" style="width:auto">Chercher</button></div></form>
@@ -151,6 +152,7 @@ function showHome(){
   document.getElementById('addP').onclick = () => { const np = PDEF(); np.treats = []; np.diets = []; PROFILES.push(np); P = np; showProfile(); };
   document.getElementById('scan').onclick = showScan;
   document.getElementById('codeForm').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.replace(/\D/g,''); if(c) lookup(c); };
+  document.getElementById('goMenu').onclick = showMenu;
   document.getElementById('goPhoto').onclick = () => showPhoto('');
   document.getElementById('dishForm').onsubmit = e => { e.preventDefault(); const t = document.getElementById('dish').value.trim(); if(t) checkDish(t); };
   document.getElementById('searchForm').onsubmit = e => { e.preventDefault(); const q = document.getElementById('q').value.trim(); if(q) search(q); };
@@ -235,8 +237,17 @@ function analyse(p, Q = P){
   if(/fume/.test(name) && /saumon|truite|poisson|hareng|maquereau|fish|salmon/.test(name)){
     out.push({lvl:'warn', why:'Poisson fumé, non cuit : il peut porter la listeria.', alt: (p.dish && !p.label) ? 'Fais bien cuire le poisson dans le plat.' : 'Le même poisson bien cuit.'});
   }
-  if(/sushi|tartare|carpaccio|surimi cru/.test(name)){
-    out.push({lvl:'warn', why:'Produit cru : risque d\'infection alimentaire.', alt:'Une version cuite.'});
+  if(/sushi|sashimi|tartare|carpaccio|ceviche|poke|surimi cru|poisson cru/.test(name)){
+    out.push({lvl:'warn', why:'Viande ou poisson cru : risque d\'infection alimentaire.', alt:'Une version cuite.'});
+  }
+  if(/huitre|coquillage|fruits de mer crus|oursin|bulot/.test(name)){
+    out.push({lvl:'warn', why:'Coquillages ou fruits de mer crus : risque d\'infection alimentaire.', alt:'Des fruits de mer bien cuits.'});
+  }
+  if(/saignant|bleu\b|rose\b|mi-cuit|mi cuit/.test(name)){
+    out.push({lvl:'warn', why:'Cuisson peu poussée : la viande, le poisson ou le foie gras ne sont pas cuits à cœur.', alt:'Demande une cuisson « bien cuit ».'});
+  }
+  if(/mousse au chocolat|tiramisu|mayonnaise maison|oeufs? (mollets?|coulants?|a la coque|poches?|brouilles? baveux)|oeuf parfait|zabaglione|sabayon/.test(name)){
+    out.push({lvl:'warn', why:'Peut contenir des œufs crus ou peu cuits : risque de salmonelle.', alt:'Un dessert ou un plat sans œuf cru (ex. crème cuite, œuf dur).'});
   }
   const salt = Number(n.salt_100g);
   if(Q.diets.includes('Pauvre en sel') && salt > 1.5){
@@ -470,6 +481,40 @@ function showPhoto(code){
     }catch(err){ msg.textContent = navigator.onLine ? 'La lecture n\'a pas fonctionné. Réessaie avec une autre photo.' : 'La lecture de photo a besoin du réseau la première fois.'; }
   };
   form.onsubmit = e => { e.preventDefault(); const t = document.getElementById('ocrText').value.trim(); if(t) checkDish(t, code ? 'Produit ' + code + ' (photo)' : 'Produit photographié'); };
+}
+
+/* ---------- Menu du restaurant : photo ou texte, analysé ligne par ligne pour tout le foyer ---------- */
+function showMenu(){
+  stopScan();
+  v.innerHTML = `<h1>Au restaurant</h1><p class="mut">Photographie la carte, ou tape les plats (un par ligne). La lecture se fait dans ton téléphone.</p>
+  <label class="btn" for="mpic" style="cursor:pointer">Photographier le menu</label><input type="file" id="mpic" accept="image/*" capture="environment" class="hide">
+  <p class="mut" id="mMsg"></p>
+  <form id="mForm" class="card"><label for="mText" style="font-weight:600">Plats du menu</label><textarea id="mText" rows="6" placeholder="Tartare de bœuf\nSaumon grillé, riz\nMousse au chocolat" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%;resize:vertical"></textarea><button class="btn">Vérifier le menu</button></form>
+  <div id="mRes" style="display:flex;flex-direction:column;gap:8px"></div>
+  <div class="card"><h3>À demander au serveur <span class="ex">exemples à valider</span></h3><p>La viande et le poisson peuvent-ils être bien cuits ?</p><p>Les fromages sont-ils au lait pasteurisé ?</p><p>Le dessert contient-il des œufs crus ?</p><p>La sauce peut-elle être servie à part (pour le sel) ?</p></div>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  document.getElementById('back').onclick = showHome;
+  const msg = document.getElementById('mMsg');
+  document.getElementById('mpic').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; if(!f) return;
+    msg.textContent = 'Lecture du menu…';
+    try{
+      const txt = await readImage(f, pc => { msg.textContent = 'Lecture du menu… ' + pc + ' %'; });
+      const lines = txt.split('\n').map(l => fixText(l.replace(/\s+/g, ' ').trim()).text).filter(l => /[a-zA-Zà-ÿ]{3,}/.test(l));
+      if(!lines.length){ msg.textContent = 'Je n\'ai pas réussi à lire le menu. Reprends la photo plus près, ou tape les plats.'; return; }
+      msg.textContent = 'Menu lu. Vérifie le texte, corrige si besoin, puis appuie sur « Vérifier le menu ».';
+      document.getElementById('mText').value = lines.join('\n');
+      runMenu();
+    }catch(err){ msg.textContent = navigator.onLine ? 'La lecture n\'a pas fonctionné. Tape les plats à la main.' : 'La lecture de photo a besoin du réseau la première fois. Tape les plats à la main.'; }
+  };
+  document.getElementById('mForm').onsubmit = e => { e.preventDefault(); runMenu(); };
+}
+function runMenu(){
+  const lines = document.getElementById('mText').value.split('\n').map(l => l.trim()).filter(l => l.length >= 3);
+  const COL = {ok:'#1E6B45', warn:'#8A4B00', no:'#B3261E', unk:'#4F5D59'};
+  const LAB = {warn:'Déconseillé', no:'À éviter', unk:'Rien de repéré'};
+  const rows = lines.map(l => { const c = itemCheck({text:l}); return {l, c}; }).sort((a, b) => ({no:0, warn:1, unk:2, ok:3})[a.c.lvl] - ({no:0, warn:1, unk:2, ok:3})[b.c.lvl]);
+  document.getElementById('mRes').innerHTML = rows.length ? '<h3>Résultat</h3>' + rows.map(({l, c}) => `<div class="med" style="align-items:flex-start"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><b>${esc(l)}</b><span style="font:600 13px Inter;color:${COL[c.lvl]}">${LAB[c.lvl] || 'Rien de repéré'}${c.lvl !== 'unk' && PROFILES.length > 1 && c.who.length ? ' pour ' + esc(c.who.join(', ')) : ''}</span>${c.reasons.length ? `<span class="mut" style="font-size:13px">${esc(c.reasons.join(' '))}</span>` : ''}</div></div>`).join('') + '<p class="warnbox">« Rien de repéré » ne veut pas dire sans risque : le sel, le sucre et la cuisson ne sont pas visibles sur un menu. Règles d\'exemple, non validées médicalement.</p>' : '';
 }
 
 /* ---------- Plat fait maison : mêmes règles d'exemple, appliquées à la liste d'ingrédients ---------- */
