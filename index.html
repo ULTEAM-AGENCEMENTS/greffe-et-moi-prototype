@@ -129,7 +129,7 @@ function showHome(){
   v.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px"><p class="mut">Profil actif</p><div class="chips">${PROFILES.map(x => `<button class="chip" data-pid="${esc(x.id)}" aria-pressed="${x === P}">${esc(x.name || 'Sans nom')}</button>`).join('')}<button class="chip" id="addP" aria-label="Ajouter un profil">+ Ajouter</button></div><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><div><button class="chip" id="edit">Modifier ce profil</button></div></div>
   <p class="mut" id="net"></p>
   <div id="rdvAlert"></div>
-  <div class="tiles"><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
+  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <button class="btn alt" id="goPhoto">Photographier une liste d'ingrédients</button>
@@ -140,6 +140,8 @@ function showHome(){
   document.getElementById('nextMed').textContent = nextMedLine();
   document.getElementById('goMeds').onclick = showMeds;
   document.getElementById('goRdv').onclick = showRdv;
+  document.getElementById('goList').onclick = showList;
+  { const L = load('gm_list', []); const todo = L.filter(x => !x.done).length; const bad = L.filter(x => !x.done && itemCheck(x).lvl === 'no').length; document.getElementById('listInfo').textContent = L.length ? todo + ' article(s) à acheter' + (bad ? ', dont ' + bad + ' interdit(s) pour quelqu\'un' : '') : 'Prépare tes courses à la maison'; }
   document.getElementById('nextRdv').textContent = nextRdvLine();
   const soon = getRdv().filter(r => r.date === dayPlus(0) || r.date === dayPlus(1));
   document.getElementById('rdvAlert').innerHTML = soon.map(r => `<p class="alert">${r.date === dayPlus(0) ? 'Aujourd\'hui' : 'Demain'} à ${esc(r.time.replace(':','h'))} : ${esc(r.type)}${r.place ? ' (' + esc(r.place) + ')' : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>`).join('');
@@ -287,6 +289,43 @@ function showMeds(){
   v.querySelectorAll('.del').forEach(b => b.onclick = () => { save(K('gm_meds'), getMeds().filter(x => x.id !== b.dataset.del)); showMeds(); });
   document.getElementById('addMed').onsubmit = e => { e.preventDefault(); const n = document.getElementById('mName').value.trim(), t = document.getElementById('mTime').value; if(!n || !t) return; save(K('gm_meds'), getMeds().concat({id:'m' + Date.now(), name:n, time:t})); showMeds(); };
   document.getElementById('back').onclick = showHome;
+}
+
+/* ---------- Liste de courses (commune au foyer, vérifiée pour tous les profils, fonctionne sans réseau) ---------- */
+function textProduct(t){ const n = norm(t); return {product_name_fr: t, ingredients_text_fr: t, allergens_tags: Object.keys(ALLERGEN_WORDS).filter(k => ALLERGEN_WORDS[k].test(n)), nutriments: {}, dish: true, label: t}; }
+function itemCheck(it){
+  const prod = it.code ? ((getCache()[it.code] || {}).p || it.p) : textProduct(it.text);
+  const rank = {no:3, warn:2, ok:1, unk:0};
+  let lvl = 'ok', who = [], reasons = [];
+  PROFILES.forEach(q => { const r = analyse(prod, q); if(rank[r.lvl] > rank[lvl]) { lvl = r.lvl; who = []; } if(r.lvl === lvl && r.reasons.length) who.push(q.name || 'Sans nom'); r.reasons.forEach(x => { if(!reasons.includes(x.why)) reasons.push(x.why); }); });
+  if(!it.code && !reasons.length) lvl = 'unk';
+  return {lvl, who, reasons};
+}
+function showList(){
+  stopScan();
+  const L = load('gm_list', []);
+  const COL = {ok:'#1E6B45', warn:'#8A4B00', no:'#B3261E', unk:'#4F5D59'};
+  const LAB = {ok:'OK', warn:'Déconseillé', no:'Interdit', unk:'À vérifier au scan'};
+  v.innerHTML = `<h1>Liste de courses</h1><p class="mut">Vérifiée pour ${PROFILES.length > 1 ? 'tout le foyer (' + PROFILES.map(q => esc(q.name || 'Sans nom')).join(', ') + ')' : 'ton profil'}. Elle reste sur le téléphone et marche sans réseau au magasin.</p>
+  <form id="addItem" class="card"><label for="iText" style="font-weight:600">Ajouter un article</label><div class="row"><input type="text" id="iText" placeholder="Ex. saumon fumé, camembert, pommes" autocomplete="off"><button class="btn" style="width:auto">Ajouter</button></div><p class="mut">Astuce : depuis le résultat d'un scan, « Ajouter à ma liste » garde le produit exact.</p></form>
+  <div style="display:flex;flex-direction:column;gap:8px">${L.length ? L.map(it => { const c = itemCheck(it); return `<div class="med" style="align-items:flex-start;${it.done ? 'opacity:.55' : ''}"><button class="box" data-done="${esc(it.id)}" aria-pressed="${!!it.done}" aria-label="${esc(it.text)} acheté">${it.done ? '✓' : ''}</button><div style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="${it.done ? 'text-decoration:line-through' : ''}">${esc(it.text)}</b><span style="font:600 13px Inter;color:${COL[c.lvl]}">${LAB[c.lvl]}${c.who.length && c.lvl !== 'ok' && PROFILES.length > 1 ? ' pour ' + esc(c.who.join(', ')) : ''}</span>${c.reasons.length && c.lvl !== 'ok' ? `<span class="mut" style="font-size:13px">${esc(c.reasons[0])}</span>` : ''}</div><button class="del" data-idel="${esc(it.id)}" aria-label="Retirer ${esc(it.text)}">Retirer</button></div>`; }).join('') : '<p class="mut">Ta liste est vide.</p>'}</div>
+  ${L.some(x => x.done) ? '<button class="btn alt" id="clearDone">Retirer les articles achetés</button>' : ''}
+  <p class="warnbox">Règles d'exemple, non validées médicalement. Pour un article tapé à la main, seuls le pamplemousse, le lait cru, le cru, le fumé et les allergies sont repérés : scanne le produit en magasin pour le sel et le sucre.</p>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  const upd = f => { save('gm_list', f(load('gm_list', []))); showList(); };
+  document.getElementById('addItem').onsubmit = e => { e.preventDefault(); const t = document.getElementById('iText').value.trim(); if(t) upd(l => l.concat({id:'i' + Date.now(), text:t})); };
+  v.querySelectorAll('[data-done]').forEach(b => b.onclick = () => upd(l => l.map(x => x.id === b.dataset.done ? {...x, done:!x.done} : x)));
+  v.querySelectorAll('[data-idel]').forEach(b => b.onclick = () => upd(l => l.filter(x => x.id !== b.dataset.idel)));
+  const cd = document.getElementById('clearDone'); if(cd) cd.onclick = () => upd(l => l.filter(x => !x.done));
+  document.getElementById('back').onclick = showHome;
+}
+function addToList(p, code){
+  const L = load('gm_list', []);
+  if(code && L.some(x => x.code === code)) return false;
+  const slim = {code, product_name_fr: p.product_name_fr || p.product_name, ingredients_text_fr: p.ingredients_text_fr || p.ingredients_text, nutriments: p.nutriments, allergens_tags: p.allergens_tags, labels_tags: p.labels_tags, categories_tags: p.categories_tags};
+  if(code) putCache({...slim});
+  save('gm_list', L.concat({id:'i' + Date.now(), text:(p.product_name_fr || p.product_name || code) + (p.brands ? ' (' + p.brands.split(',')[0] + ')' : ''), code, p:slim}));
+  return true;
 }
 
 /* ---------- Rendez-vous et prises de sang (stockés sur le téléphone) ---------- */
@@ -458,9 +497,11 @@ function showResult(p, code, fromCache){
   <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}${p.dish ? (p.label ? '<p class="mut">Vérifié à partir de la photo des ingrédients. Le sel et le sucre ne sont pas lus : regarde le tableau nutritionnel de l\'emballage.</p>' : '<p class="mut">Pour un plat maison, le sel et le sucre ne sont pas calculés : ils dépendent des quantités. Sale peu et goûte avant d\'ajouter du sel.</p>') : ''}<p class="mut">Selon le profil de ${esc(P.name || 'la personne')} : ${esc(profileLine())}</p></div>
   ${a.reasons.length ? `<div class="card" style="background:#E3EEEB;border-color:#CFE0DB"><h3 style="color:var(--g)">Plutôt ceci</h3>${[...new Set(a.reasons.map(r => r.alt))].map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
   ${PROFILES.length > 1 ? `<div class="card"><h3>Pour toute la famille</h3>${PROFILES.map(q => { const r = analyse(p, q); return `<p style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name || 'Sans nom')}</span><strong class="${r.lvl}" style="background:none;color:${({ok:'#1E6B45',warn:'#8A4B00',no:'#B3261E',unk:'#4F5D59'})[r.lvl]}">${VLABEL[r.lvl]}</strong></p>`; }).join('')}</div>` : ''}
+  ${!p.dish && code ? '<button class="btn alt" id="toList">Ajouter à ma liste de courses</button>' : ''}
   <div class="row"><button class="btn alt" id="home">Accueil</button><button class="btn" id="again">Scanner un autre</button></div>
   <p class="warnbox">Données : Open Food Facts (base collaborative, peut contenir des erreurs). Règles d'exemple non validées médicalement. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   document.getElementById('home').onclick = showHome;
+  const tl = document.getElementById('toList'); if(tl) tl.onclick = () => { tl.textContent = addToList(p, code) ? 'Ajouté à ta liste ✓' : 'Déjà dans ta liste'; tl.disabled = true; };
   document.getElementById('again').onclick = p.dish ? showHome : showScan;
   if(p.dish) document.getElementById('again').textContent = p.label ? 'Retour' : 'Vérifier un autre plat';
 }
