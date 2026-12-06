@@ -72,7 +72,7 @@ function saveProfile(){ try{ localStorage.setItem(PKEY, JSON.stringify(P)); }cat
 let scanner = null, last = null;
 const v = document.getElementById('v');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const norm = s => String(s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 function stopScan(){ if(scanner){ const s = scanner; scanner = null; s.stop().catch(()=>{}).finally(()=>{ try{s.clear()}catch(e){} }); } }
 
@@ -102,12 +102,14 @@ function showHome(){
   <p class="mut" id="net"></p>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
+  <form id="dishForm" class="card"><label for="dish" style="font-weight:600">Vérifier un plat fait maison</label><textarea id="dish" rows="3" placeholder="Ex. pommes de terre, poireaux, carottes, pamplemousse" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%;resize:vertical"></textarea><button class="btn">Vérifier mon plat</button></form>
   <form id="searchForm" class="card"><label for="q" style="font-weight:600">Chercher un produit par son nom</label><div class="row"><input type="search" id="q" placeholder="Ex. camembert, jus de pamplemousse" autocomplete="off"><button class="btn" style="width:auto">Chercher</button></div></form>
   <p class="warnbox">Règles d'exemple, non validées par un médecin. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   netStatus();
   document.getElementById('edit').onclick = showProfile;
   document.getElementById('scan').onclick = showScan;
   document.getElementById('codeForm').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.replace(/\D/g,''); if(c) lookup(c); };
+  document.getElementById('dishForm').onsubmit = e => { e.preventDefault(); const t = document.getElementById('dish').value.trim(); if(t) checkDish(t); };
   document.getElementById('searchForm').onsubmit = e => { e.preventDefault(); const q = document.getElementById('q').value.trim(); if(q) search(q); };
 }
 
@@ -209,19 +211,35 @@ function analyse(p){
   return {lvl, reasons:out, incomplete};
 }
 
+/* ---------- Plat fait maison : mêmes règles d'exemple, appliquées à la liste d'ingrédients ---------- */
+const ALLERGEN_WORDS = {
+  'en:gluten': /\b(ble|farine|pain|pates?|orge|seigle|semoule|gluten|chapelure)\b/,
+  'en:peanuts': /\b(arachides?|cacahuetes?)\b/,
+  'en:milk': /\b(lait|beurre|creme|fromages?|yaourts?|parmesan|gruyere|emmental)\b/,
+  'en:nuts': /\b(noix|noisettes?|amandes?|cajou|pistaches?|pecan)\b/,
+  'en:eggs': /\b(oeufs?)\b/,
+  'en:soybeans': /\b(soja|tofu)\b/
+};
+function checkDish(text){
+  const t = norm(text);
+  const tags = Object.keys(ALLERGEN_WORDS).filter(k => ALLERGEN_WORDS[k].test(t));
+  showResult({product_name_fr: text, ingredients_text_fr: text, allergens_tags: tags, nutriments: {}, dish: true}, '', false);
+}
+
 function showResult(p, code, fromCache){
   stopScan();
   const a = analyse(p);
   const L = {ok:['✓','Autorisé','Rien de signalé par les règles d\'exemple.'], warn:['!','Déconseillé','À limiter ou à éviter.'], no:['✕','Interdit','À éviter avec ton profil.'], unk:['?','Infos incomplètes','La fiche du produit est trop vide pour juger.']}[a.lvl];
-  const name = p.product_name_fr || p.product_name || 'Produit sans nom';
-  v.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}" style="width:64px;height:64px;border-radius:14px;object-fit:cover">` : ''}<div><h2>${esc(name)}</h2><p class="mut">${esc(p.brands || '')}${code ? ' · ' + esc(code) : ''}</p></div></div>
+  const name = p.dish ? 'Mon plat fait maison' : (p.product_name_fr || p.product_name || 'Produit sans nom');
+  v.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}" style="width:64px;height:64px;border-radius:14px;object-fit:cover">` : ''}<div><h2>${esc(name)}</h2><p class="mut">${p.dish ? esc(p.ingredients_text_fr) : esc(p.brands || '') + (code ? ' · ' + esc(code) : '')}</p></div></div>
   ${fromCache ? '<p class="mut">Produit déjà scanné : verdict disponible même sans réseau.</p>' : ''}<div class="verdict ${a.lvl}"><span class="ic" aria-hidden="true">${L[0]}</span><div><strong>${L[1]}</strong><span class="mut">${L[2]}</span></div></div>
-  <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}<p class="mut">Selon ton profil : ${esc(profileLine())}</p></div>
+  <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}${p.dish ? '<p class="mut">Pour un plat maison, le sel et le sucre ne sont pas calculés : ils dépendent des quantités. Sale peu et goûte avant d\'ajouter du sel.</p>' : ''}<p class="mut">Selon ton profil : ${esc(profileLine())}</p></div>
   ${a.reasons.length ? `<div class="card" style="background:#E3EEEB;border-color:#CFE0DB"><h3 style="color:var(--g)">Plutôt ceci</h3>${[...new Set(a.reasons.map(r => r.alt))].map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
   <div class="row"><button class="btn alt" id="home">Accueil</button><button class="btn" id="again">Scanner un autre</button></div>
   <p class="warnbox">Données : Open Food Facts (base collaborative, peut contenir des erreurs). Règles d'exemple non validées médicalement. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   document.getElementById('home').onclick = showHome;
-  document.getElementById('again').onclick = showScan;
+  document.getElementById('again').onclick = p.dish ? showHome : showScan;
+  if(p.dish) document.getElementById('again').textContent = 'Vérifier un autre plat';
 }
 
 function netStatus(){
