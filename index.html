@@ -133,7 +133,7 @@ function showHome(){
   v.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px"><p class="mut">Profil actif</p><div class="chips">${PROFILES.map(x => `<button class="chip" data-pid="${esc(x.id)}" aria-pressed="${x === P}">${esc(x.name || 'Sans nom')}</button>`).join('')}<button class="chip" id="addP" aria-label="Ajouter un profil">+ Ajouter</button></div><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><div><button class="chip" id="edit">Modifier ce profil</button></div></div>
   <p class="mut" id="net"></p>
   <div id="rdvAlert"></div>
-  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goLog"><b>Mon carnet</b><span class="mut" id="logInfo"></span></button><button class="tile" id="goQ"><b>Questions au médecin</b><span class="mut" id="qInfo"></span></button><button class="tile" id="goFridge" style="grid-column:1 / -1"><b>Mon frigo</b><span class="mut" id="fridgeInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
+  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goLog"><b>Mon carnet</b><span class="mut" id="logInfo"></span></button><button class="tile" id="goQ"><b>Questions au médecin</b><span class="mut" id="qInfo"></span></button><button class="tile" id="goTravel" style="grid-column:1 / -1"><b>Mode voyage</b><span class="mut">Carte traduite à montrer au restaurant</span></button><button class="tile" id="goFridge" style="grid-column:1 / -1"><b>Mon frigo</b><span class="mut" id="fridgeInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <button class="btn alt" id="goMenu">Au restaurant : vérifier un menu</button>
@@ -148,6 +148,7 @@ function showHome(){
   document.getElementById('goList').onclick = showList;
   document.getElementById('goFridge').onclick = showFridge;
   document.getElementById('goLog').onclick = showLog;
+  document.getElementById('goTravel').onclick = () => showTravel('en');
   document.getElementById('goQ').onclick = showQ;
   { const lg = load(K('gm_log'), []); document.getElementById('logInfo').textContent = lg.length ? 'Dernière mesure le ' + fmtDate(lg[lg.length-1].date) : 'Poids, tension, glycémie'; const q = load(K('gm_q'), []).filter(x => !x.done).length; document.getElementById('qInfo').textContent = q ? q + ' question(s) à poser' : 'À noter au fil des jours'; }
   { const F = fridgeItems(); const urgent = F.filter(x => x.left <= 1); document.getElementById('fridgeInfo').textContent = F.length ? F.length + ' produit(s) suivi(s)' + (urgent.length ? ', ' + urgent.length + ' à finir ou jeter vite' : '') : 'Suivre les produits ouverts';
@@ -456,6 +457,43 @@ function showSet(){
   const upd = () => { SET.big = document.getElementById('sBig').checked; SET.hc = document.getElementById('sHc').checked; if(canSpeak){ SET.autoVoice = document.getElementById('sVoice').checked; SET.rate = Number(document.getElementById('sRate').value); } save('gm_settings', SET); applySet(); };
   v.querySelectorAll('input,select').forEach(x => x.onchange = upd);
   const tv = document.getElementById('tryV'); if(tv) tv.onclick = () => speak('Bonjour. Je lirai le verdict de chaque produit, la raison et ce que tu peux prendre à la place.');
+  document.getElementById('back').onclick = showHome;
+}
+
+/* ---------- Mode voyage : carte traduite, construite à partir du profil (marche hors ligne) ---------- */
+const TR = {
+  fr:{n:'Français', v:'fr-FR', title:'Important : restrictions alimentaires', intro:'J\'ai reçu une greffe d\'organe. Mon traitement diminue mes défenses immunitaires.', ask:'S\'il vous plaît, je ne peux PAS manger :', raw:'viande, poisson ou fruits de mer crus ou pas assez cuits', egg:'œufs crus ou peu cuits (ex. mayonnaise maison, mousse au chocolat)', cheese:'fromage ou lait non pasteurisé (au lait cru)', grape:'pamplemousse ou pomelo (même en jus)', allergy:'Je suis allergique à :', salt:'Merci de mettre le moins de sel possible.', sugar:'Merci d\'éviter le sucre ajouté si possible.', thanks:'Merci beaucoup !', A:{'Gluten':'gluten','Arachide':'arachide','Lait':'lait','Fruits à coque':'fruits à coque','Œuf':'œuf','Soja':'soja'}},
+  en:{n:'English', v:'en-GB', title:'Important: food restrictions', intro:'I have had an organ transplant. My treatment lowers my immune defences.', ask:'Please, I must NOT eat:', raw:'raw or undercooked meat, fish or seafood', egg:'raw or soft-cooked eggs (e.g. homemade mayonnaise, chocolate mousse)', cheese:'unpasteurised (raw milk) cheese or milk', grape:'grapefruit or pomelo (including juice)', allergy:'I am allergic to:', salt:'Please use as little salt as possible.', sugar:'Please avoid added sugar if possible.', thanks:'Thank you very much!', A:{'Gluten':'gluten','Arachide':'peanuts','Lait':'milk','Fruits à coque':'tree nuts','Œuf':'eggs','Soja':'soy'}},
+  es:{n:'Español', v:'es-ES', title:'Importante: restricciones alimentarias', intro:'He recibido un trasplante de órgano. Mi tratamiento reduce mis defensas inmunitarias.', ask:'Por favor, NO puedo comer:', raw:'carne, pescado o marisco crudos o poco hechos', egg:'huevos crudos o poco cocidos (p. ej. mayonesa casera, mousse de chocolate)', cheese:'queso o leche sin pasteurizar (de leche cruda)', grape:'pomelo (también en zumo)', allergy:'Soy alérgico/a a:', salt:'Por favor, use la menor cantidad de sal posible.', sugar:'Por favor, evite el azúcar añadido si es posible.', thanks:'¡Muchas gracias!', A:{'Gluten':'gluten','Arachide':'cacahuetes','Lait':'leche','Fruits à coque':'frutos secos','Œuf':'huevo','Soja':'soja'}},
+  it:{n:'Italiano', v:'it-IT', title:'Importante: restrizioni alimentari', intro:'Ho ricevuto un trapianto d\'organo. La mia terapia riduce le difese immunitarie.', ask:'Per favore, NON posso mangiare:', raw:'carne, pesce o frutti di mare crudi o poco cotti', egg:'uova crude o poco cotte (es. maionese fatta in casa, mousse al cioccolato)', cheese:'formaggio o latte non pastorizzato (a latte crudo)', grape:'pompelmo (anche in succo)', allergy:'Sono allergico/a a:', salt:'Per favore, usi meno sale possibile.', sugar:'Per favore, eviti lo zucchero aggiunto se possibile.', thanks:'Grazie mille!', A:{'Gluten':'glutine','Arachide':'arachidi','Lait':'latte','Fruits à coque':'frutta a guscio','Œuf':'uova','Soja':'soia'}},
+  de:{n:'Deutsch', v:'de-DE', title:'Wichtig: Ernährungseinschränkungen', intro:'Ich habe eine Organtransplantation erhalten. Meine Medikamente schwächen mein Immunsystem.', ask:'Bitte, ich darf NICHT essen:', raw:'rohes oder nicht durchgegartes Fleisch, rohen Fisch oder rohe Meeresfrüchte', egg:'rohe oder weich gekochte Eier (z. B. hausgemachte Mayonnaise, Mousse au Chocolat)', cheese:'Käse oder Milch aus Rohmilch (nicht pasteurisiert)', grape:'Grapefruit oder Pomelo (auch als Saft)', allergy:'Ich bin allergisch gegen:', salt:'Bitte so wenig Salz wie möglich verwenden.', sugar:'Bitte möglichst keinen zugesetzten Zucker.', thanks:'Vielen Dank!', A:{'Gluten':'Gluten','Arachide':'Erdnüsse','Lait':'Milch','Fruits à coque':'Schalenfrüchte (Nüsse)','Œuf':'Eier','Soja':'Soja'}},
+  pt:{n:'Português', v:'pt-PT', title:'Importante: restrições alimentares', intro:'Fiz um transplante de órgão. O meu tratamento reduz as minhas defesas imunitárias.', ask:'Por favor, NÃO posso comer:', raw:'carne, peixe ou marisco crus ou mal cozinhados', egg:'ovos crus ou mal cozinhados (ex.: maionese caseira, mousse de chocolate)', cheese:'queijo ou leite não pasteurizado (de leite cru)', grape:'toranja (também em sumo)', allergy:'Sou alérgico/a a:', salt:'Por favor, use o mínimo de sal possível.', sugar:'Por favor, evite açúcar adicionado, se possível.', thanks:'Muito obrigado/a!', A:{'Gluten':'glúten','Arachide':'amendoim','Lait':'leite','Fruits à coque':'frutos de casca rija','Œuf':'ovo','Soja':'soja'}}
+};
+function travelCard(L){
+  const t = TR[L], items = [t.raw, t.egg, t.cheese];
+  if(P.treats.includes('Tacrolimus') || P.treats.includes('Ciclosporine')) items.push(t.grape);
+  const extra = [];
+  if(P.allergies.length) extra.push(t.allergy + ' ' + P.allergies.map(a => t.A[a] || a).join(', ') + '.');
+  if(P.diets.includes('Pauvre en sel')) extra.push(t.salt);
+  if(P.diets.includes('Pauvre en sucre')) extra.push(t.sugar);
+  return {t, items, extra};
+}
+function showTravel(L){
+  stopScan();
+  const c = travelCard(L), f = travelCard('fr');
+  const say = [c.t.title + '.', c.t.intro, c.t.ask, c.items.join('. ') + '.', ...c.extra, c.t.thanks].join(' ');
+  v.innerHTML = `<h1>Mode voyage</h1><p class="mut">Choisis la langue du pays, puis montre la carte au serveur. Elle est faite à partir du profil de ${esc(P.name || 'la personne')} et marche sans réseau.</p>
+  <div class="chips">${Object.keys(TR).filter(k => k !== 'fr').map(k => `<button class="chip" data-lang="${k}" aria-pressed="${k === L}">${TR[k].n}</button>`).join('')}</div>
+  <div lang="${L}" style="background:#fff;border:3px solid #B3261E;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:12px">
+  <h2 style="font-size:24px;color:#B3261E">${esc(c.t.title)}</h2><p style="font-size:18px">${esc(c.t.intro)}</p><p style="font-size:18px;font-weight:700">${esc(c.t.ask)}</p>
+  <ul style="margin:0;padding-left:22px;font-size:18px;line-height:1.45">${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+  ${c.extra.map(e => `<p style="font-size:18px;font-weight:600">${esc(e)}</p>`).join('')}<p style="font-size:18px">${esc(c.t.thanks)}</p></div>
+  ${canSpeak ? '<button class="btn" id="sayT">Faire lire la carte à voix haute</button>' : ''}
+  <details class="card"><summary style="font-weight:600;cursor:pointer;min-height:32px">Ce que dit la carte (en français)</summary><p>${esc(f.t.intro)}</p><p>${esc(f.t.ask)}</p><ul style="margin:0;padding-left:22px">${f.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>${f.extra.map(e => `<p>${esc(e)}</p>`).join('')}</details>
+  <p class="warnbox">Traductions de prototype, à faire relire par des locuteurs natifs. Contenu d'exemple, non validé médicalement.</p>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  v.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => showTravel(b.dataset.lang));
+  const sb = document.getElementById('sayT'); if(sb) sb.onclick = () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(say); u.lang = c.t.v; u.rate = SET.rate; const vv = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith(L)); if(vv) u.voice = vv; speechSynthesis.speak(u); };
   document.getElementById('back').onclick = showHome;
 }
 
