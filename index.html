@@ -129,7 +129,7 @@ function showHome(){
   v.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px"><p class="mut">Profil actif</p><div class="chips">${PROFILES.map(x => `<button class="chip" data-pid="${esc(x.id)}" aria-pressed="${x === P}">${esc(x.name || 'Sans nom')}</button>`).join('')}<button class="chip" id="addP" aria-label="Ajouter un profil">+ Ajouter</button></div><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><div><button class="chip" id="edit">Modifier ce profil</button></div></div>
   <p class="mut" id="net"></p>
   <div id="rdvAlert"></div>
-  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
+  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goFridge" style="grid-column:1 / -1"><b>Mon frigo</b><span class="mut" id="fridgeInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <button class="btn alt" id="goMenu">Au restaurant : vérifier un menu</button>
@@ -142,6 +142,9 @@ function showHome(){
   document.getElementById('goMeds').onclick = showMeds;
   document.getElementById('goRdv').onclick = showRdv;
   document.getElementById('goList').onclick = showList;
+  document.getElementById('goFridge').onclick = showFridge;
+  { const F = fridgeItems(); const urgent = F.filter(x => x.left <= 1); document.getElementById('fridgeInfo').textContent = F.length ? F.length + ' produit(s) suivi(s)' + (urgent.length ? ', ' + urgent.length + ' à finir ou jeter vite' : '') : 'Suivre les produits ouverts';
+    document.getElementById('rdvAlert').innerHTML += urgent.map(x => `<p class="alert" style="background:#FBE4E2;color:#7A1A14">${x.left < 0 ? 'Dépassé' : x.left === 0 ? 'Dernier jour' : 'À finir demain'} : ${esc(x.name)}${x.left < 0 ? ', à jeter' : ''}.</p>`).join(''); }
   { const L = load('gm_list', []); const todo = L.filter(x => !x.done).length; const bad = L.filter(x => !x.done && itemCheck(x).lvl === 'no').length; document.getElementById('listInfo').textContent = L.length ? todo + ' article(s) à acheter' + (bad ? ', dont ' + bad + ' interdit(s) pour quelqu\'un' : '') : 'Prépare tes courses à la maison'; }
   document.getElementById('nextRdv').textContent = nextRdvLine();
   const soon = getRdv().filter(r => r.date === dayPlus(0) || r.date === dayPlus(1));
@@ -337,6 +340,35 @@ function addToList(p, code){
   if(code) putCache({...slim});
   save('gm_list', L.concat({id:'i' + Date.now(), text:(p.product_name_fr || p.product_name || code) + (p.brands ? ' (' + p.brands.split(',')[0] + ')' : ''), code, p:slim}));
   return true;
+}
+
+/* ---------- Mon frigo : produits ouverts et dates limites (commun au foyer) ---------- */
+function daysBetween(a, b){ const [y1,m1,d1] = a.split('-').map(Number), [y2,m2,d2] = b.split('-').map(Number); return Math.round((Date.UTC(y2,m2-1,d2) - Date.UTC(y1,m1-1,d1)) / 86400000); }
+function fridgeItems(){
+  return load('gm_fridge', []).map(x => { const lim = x.mode === 'open' ? (() => { const [y,m,d] = x.opened.split('-').map(Number); const t = new Date(y, m-1, d + Number(x.days)); return t.getFullYear() + '-' + String(t.getMonth()+1).padStart(2,'0') + '-' + String(t.getDate()).padStart(2,'0'); })() : x.limit; return {...x, lim, left: daysBetween(dayPlus(0), lim)}; }).sort((a, b) => a.left - b.left);
+}
+function showFridge(){
+  stopScan();
+  const F = fridgeItems();
+  const tag = l => l < 0 ? ['Dépassé : à jeter', '#B3261E'] : l === 0 ? ['Dernier jour', '#B3261E'] : l === 1 ? ['Demain', '#8A4B00'] : ['Encore ' + l + ' jours', '#1E6B45'];
+  v.innerHTML = `<h1>Mon frigo</h1><p class="mut">Note les produits ouverts. L'appli te prévient la veille et le jour de la date limite.</p>
+  <div style="display:flex;flex-direction:column;gap:8px">${F.length ? F.map(x => { const [t, c] = tag(x.left); return `<div class="med"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><b>${esc(x.name)}</b><span style="font:600 13px Inter;color:${c}">${t}</span><span class="mut" style="font-size:13px">Limite : ${esc(fmtDate(x.lim))}${x.mode === 'open' ? ' (ouvert le ' + esc(fmtDate(x.opened)) + ', ' + esc(x.days) + ' j après ouverture)' : ''}</span></div><button class="del" data-fdel="${esc(x.id)}" aria-label="Retirer ${esc(x.name)}">Fini</button></div>`; }).join('') : '<p class="mut">Aucun produit suivi.</p>'}</div>
+  <form id="addF" class="card"><h3>Ajouter un produit</h3>
+  <label class="f" for="fName">Produit<input type="text" id="fName" required placeholder="Ex. jambon, crème fraîche, compote"></label>
+  <label class="f" for="fMode">Je connais<select id="fMode"><option value="open">La durée après ouverture (écrite sur l'emballage)</option><option value="date">La date limite (DLC)</option></select></label>
+  <div id="fOpen" class="row"><label class="f" for="fOpened" style="flex:1">Ouvert le<input type="date" id="fOpened" value="${dayPlus(0)}" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label><label class="f" for="fDays" style="flex:1">Nombre de jours<input type="number" id="fDays" min="1" max="60" value="3" inputmode="numeric" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label></div>
+  <label class="f hide" for="fLimit" id="fDate">Date limite<input type="date" id="fLimit" value="${dayPlus(3)}" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label>
+  <button class="btn">Ajouter</button></form>
+  <div class="card"><h3>Bons gestes <span class="ex">exemples à valider</span></h3>
+  <p>Garde le frigo à 4 °C au plus, avec un thermomètre.</p><p>Range le cru et le cuit séparément, dans des boîtes fermées.</p><p>Lave bien les fruits, les légumes et les herbes avant de les manger.</p><p>Réchauffe les restes jusqu'à ce qu'ils soient bien chauds partout, une seule fois.</p><p>Ne recongèle pas un produit décongelé.</p><p>Nettoie le frigo régulièrement.</p></div>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  const mode = document.getElementById('fMode');
+  mode.onchange = () => { document.getElementById('fOpen').classList.toggle('hide', mode.value !== 'open'); document.getElementById('fDate').classList.toggle('hide', mode.value === 'open'); };
+  document.getElementById('addF').onsubmit = e => { e.preventDefault();
+    const x = {id:'f' + Date.now(), name:document.getElementById('fName').value.trim(), mode:mode.value, opened:document.getElementById('fOpened').value, days:Math.max(1, Number(document.getElementById('fDays').value) || 1), limit:document.getElementById('fLimit').value};
+    if(!x.name || (x.mode === 'open' ? !x.opened : !x.limit)) return; save('gm_fridge', load('gm_fridge', []).concat(x)); showFridge(); };
+  v.querySelectorAll('[data-fdel]').forEach(b => b.onclick = () => { save('gm_fridge', load('gm_fridge', []).filter(x => x.id !== b.dataset.fdel)); showFridge(); });
+  document.getElementById('back').onclick = showHome;
 }
 
 /* ---------- Rendez-vous et prises de sang (stockés sur le téléphone) ---------- */
