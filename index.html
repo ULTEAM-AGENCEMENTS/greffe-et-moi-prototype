@@ -45,6 +45,10 @@ input[type=text],input[type=search]{min-height:52px;border-radius:16px;border:1.
 .warnbox{font-size:12px;color:var(--mut);text-align:center}
 .err{color:#B3261E;font-size:14px}
 .hide{display:none!important}
+.app.big{zoom:1.25}
+.app.hc{--mut:#1D2B28;--line:#7A8783}.app.hc .mut,.app.hc .warnbox{color:#1D2B28}.app.hc .chip,.app.hc input,.app.hc textarea,.app.hc select,.app.hc .card,.app.hc .med,.app.hc .tile{border-color:#4F5D59!important;border-width:2px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px;min-height:64px;font-weight:600}
+.switch input{width:28px;height:28px;accent-color:#0F4C45;flex:none}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;min-height:84px;cursor:pointer;font:inherit;color:inherit}
 .tile b{font:700 15px Manrope,sans-serif}
@@ -65,7 +69,7 @@ select{min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 1
 </head>
 <body>
 <div class="app">
-<header><b>Greffe &amp; Moi</b><small>Prototype</small></header>
+<header><b>Greffe &amp; Moi</b><small>Prototype</small><button id="goSet" aria-label="Réglages : taille du texte et voix" style="margin-left:8px;width:44px;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></header>
 <main id="v"></main>
 </div>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -428,6 +432,33 @@ function showQ(){
   document.getElementById('back').onclick = showHome;
 }
 
+/* ---------- Réglages : gros caractères, contraste, voix (pour l'appareil) ---------- */
+const SET = Object.assign({big:false, hc:false, autoVoice:false, rate:1}, load('gm_settings', {}));
+function applySet(){ const a = document.querySelector('.app'); a.classList.toggle('big', SET.big); a.classList.toggle('hc', SET.hc); }
+const canSpeak = 'speechSynthesis' in window;
+function speak(t){
+  if(!canSpeak) return false;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; u.rate = SET.rate;
+  const fv = speechSynthesis.getVoices().find(x => /^fr/i.test(x.lang)); if(fv) u.voice = fv;
+  speechSynthesis.speak(u); return true;
+}
+function showSet(){
+  stopScan();
+  v.innerHTML = `<h1>Réglages</h1>
+  <label class="switch" for="sBig">Gros caractères<input type="checkbox" id="sBig" ${SET.big ? 'checked' : ''}></label>
+  <label class="switch" for="sHc">Contraste renforcé<input type="checkbox" id="sHc" ${SET.hc ? 'checked' : ''}></label>
+  ${canSpeak ? `<label class="switch" for="sVoice">Lire chaque résultat à voix haute<input type="checkbox" id="sVoice" ${SET.autoVoice ? 'checked' : ''}></label>
+  <label class="f" for="sRate">Vitesse de la voix<select id="sRate"><option value="0.8" ${SET.rate == 0.8 ? 'selected' : ''}>Lente</option><option value="1" ${SET.rate == 1 ? 'selected' : ''}>Normale</option><option value="1.2" ${SET.rate == 1.2 ? 'selected' : ''}>Rapide</option></select></label>
+  <button class="btn alt" id="tryV">Essayer la voix</button>` : '<p class="mut">La lecture à voix haute n\'est pas disponible sur ce navigateur.</p>'}
+  <p class="mut">Ces réglages valent pour tout le téléphone, quel que soit le profil.</p>
+  <button class="btn" id="back">Retour à l'accueil</button>`;
+  const upd = () => { SET.big = document.getElementById('sBig').checked; SET.hc = document.getElementById('sHc').checked; if(canSpeak){ SET.autoVoice = document.getElementById('sVoice').checked; SET.rate = Number(document.getElementById('sRate').value); } save('gm_settings', SET); applySet(); };
+  v.querySelectorAll('input,select').forEach(x => x.onchange = upd);
+  const tv = document.getElementById('tryV'); if(tv) tv.onclick = () => speak('Bonjour. Je lirai le verdict de chaque produit, la raison et ce que tu peux prendre à la place.');
+  document.getElementById('back').onclick = showHome;
+}
+
 /* ---------- Rendez-vous et prises de sang (stockés sur le téléphone) ---------- */
 const dayPlus = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const MOIS = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
@@ -629,7 +660,7 @@ function showResult(p, code, fromCache){
   const L = {ok:['✓','Autorisé','Rien de signalé par les règles d\'exemple.'], warn:['!','Déconseillé','À limiter ou à éviter.'], no:['✕','Interdit','À éviter avec ton profil.'], unk:['?','Infos incomplètes','La fiche du produit est trop vide pour juger.']}[a.lvl];
   const name = p.dish ? (p.label || 'Mon plat fait maison') : (p.product_name_fr || p.product_name || 'Produit sans nom');
   v.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${p.image_front_small_url ? `<img alt="" src="${esc(p.image_front_small_url)}" style="width:64px;height:64px;border-radius:14px;object-fit:cover">` : ''}<div><h2>${esc(name)}</h2><p class="mut">${p.dish ? esc(p.ingredients_text_fr) : esc(p.brands || '') + (code ? ' · ' + esc(code) : '')}</p></div></div>
-  ${fromCache ? '<p class="mut">Produit déjà scanné : verdict disponible même sans réseau.</p>' : ''}<div class="verdict ${a.lvl}"><span class="ic" aria-hidden="true">${L[0]}</span><div><strong>${L[1]}</strong><span class="mut">${L[2]}</span></div></div>
+  ${fromCache ? '<p class="mut">Produit déjà scanné : verdict disponible même sans réseau.</p>' : ''}${canSpeak ? '<button class="btn alt" id="listen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>Écouter le résultat</button>' : ''}<div class="verdict ${a.lvl}"><span class="ic" aria-hidden="true">${L[0]}</span><div><strong>${L[1]}</strong><span class="mut">${L[2]}</span></div></div>
   <div class="card"><h3>Pourquoi ? <span class="ex">règles d'exemple</span></h3>${a.reasons.length ? a.reasons.map(r => `<p class="reason">${esc(r.why)}</p>`).join('') : `<p>${a.incomplete ? 'Pas d\'ingrédients ni de valeurs nutritionnelles dans la base pour ce produit.' : 'Aucune des règles d\'exemple (pamplemousse, lait cru, poisson cru ou fumé, sel, sucre, allergies) ne s\'applique.'}</p>`}${p.dish ? (p.label ? '<p class="mut">Vérifié à partir de la photo des ingrédients. Le sel et le sucre ne sont pas lus : regarde le tableau nutritionnel de l\'emballage.</p>' : '<p class="mut">Pour un plat maison, le sel et le sucre ne sont pas calculés : ils dépendent des quantités. Sale peu et goûte avant d\'ajouter du sel.</p>') : ''}<p class="mut">Selon le profil de ${esc(P.name || 'la personne')} : ${esc(profileLine())}</p></div>
   ${a.reasons.length ? `<div class="card" style="background:#E3EEEB;border-color:#CFE0DB"><h3 style="color:var(--g)">Plutôt ceci</h3>${[...new Set(a.reasons.map(r => r.alt))].map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
   ${PROFILES.length > 1 ? `<div class="card"><h3>Pour toute la famille</h3>${PROFILES.map(q => { const r = analyse(p, q); return `<p style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name || 'Sans nom')}</span><strong class="${r.lvl}" style="background:none;color:${({ok:'#1E6B45',warn:'#8A4B00',no:'#B3261E',unk:'#4F5D59'})[r.lvl]}">${VLABEL[r.lvl]}</strong></p>`; }).join('')}</div>` : ''}
@@ -637,6 +668,9 @@ function showResult(p, code, fromCache){
   <div class="row"><button class="btn alt" id="home">Accueil</button><button class="btn" id="again">Scanner un autre</button></div>
   <p class="warnbox">Données : Open Food Facts (base collaborative, peut contenir des erreurs). Règles d'exemple non validées médicalement. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   document.getElementById('home').onclick = showHome;
+  { const say = [name + '.', L[1] + '.', ...a.reasons.map(r => r.why), a.reasons.length ? 'À la place : ' + [...new Set(a.reasons.map(r => r.alt))].join(' ') : '', PROFILES.length > 1 ? PROFILES.map(q => (q.name || 'Sans nom') + ' : ' + VLABEL[analyse(p, q).lvl] + '.').join(' ') : ''].filter(Boolean).join(' ');
+    const lb = document.getElementById('listen'); if(lb) lb.onclick = () => speak(say);
+    if(SET.autoVoice) speak(say); }
   const tl = document.getElementById('toList'); if(tl) tl.onclick = () => { tl.textContent = addToList(p, code) ? 'Ajouté à ta liste ✓' : 'Déjà dans ta liste'; tl.disabled = true; };
   document.getElementById('again').onclick = p.dish ? showHome : showScan;
   if(p.dish) document.getElementById('again').textContent = p.label ? 'Retour' : 'Vérifier un autre plat';
@@ -649,6 +683,8 @@ function netStatus(){
 }
 addEventListener('online', netStatus); addEventListener('offline', netStatus);
 if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+document.getElementById('goSet').onclick = showSet;
+applySet();
 hasProfile ? showHome() : showProfile();
 }
 </script>
