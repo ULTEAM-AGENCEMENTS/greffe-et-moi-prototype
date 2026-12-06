@@ -45,6 +45,17 @@ input[type=text],input[type=search]{min-height:52px;border-radius:16px;border:1.
 .warnbox{font-size:12px;color:var(--mut);text-align:center}
 .err{color:#B3261E;font-size:14px}
 .hide{display:none!important}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;min-height:84px;cursor:pointer;font:inherit;color:inherit}
+.tile b{font:700 15px Manrope,sans-serif}
+.med{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 12px;min-height:64px}
+.med .t{font:800 18px Manrope,sans-serif;color:var(--g);width:60px;flex:none}
+.box{width:44px;height:44px;border-radius:12px;border:2px solid var(--g);background:#fff;color:#fff;font:800 20px Manrope;cursor:pointer;flex:none}
+.box[aria-pressed=true]{background:var(--g)}
+.del{background:none;border:0;color:#B3261E;font:600 13px Inter;cursor:pointer;min-height:44px;padding:0 6px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+input[type=time],input[type=tel],input[type=email]{min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 16px;font:16px Inter,sans-serif;width:100%;background:#fff}
+.sum{white-space:pre-wrap;font:14px/1.5 Inter,sans-serif;background:#F7F5EF;border-radius:14px;padding:12px}
 </style>
 </head>
 <body>
@@ -100,12 +111,16 @@ function showHome(){
   stopScan();
   v.innerHTML = `<div><p class="mut">Ton profil</p><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><button class="chip" id="edit" style="margin-top:8px">Modifier</button></div>
   <p class="mut" id="net"></p>
+  <div class="tiles"><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Mon équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <form id="dishForm" class="card"><label for="dish" style="font-weight:600">Vérifier un plat fait maison</label><textarea id="dish" rows="3" placeholder="Ex. pommes de terre, poireaux, carottes, pamplemousse" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%;resize:vertical"></textarea><button class="btn">Vérifier mon plat</button></form>
   <form id="searchForm" class="card"><label for="q" style="font-weight:600">Chercher un produit par son nom</label><div class="row"><input type="search" id="q" placeholder="Ex. camembert, jus de pamplemousse" autocomplete="off"><button class="btn" style="width:auto">Chercher</button></div></form>
   <p class="warnbox">Règles d'exemple, non validées par un médecin. Ne remplace pas l'avis de ton équipe médicale.</p>`;
   netStatus();
+  document.getElementById('nextMed').textContent = nextMedLine();
+  document.getElementById('goMeds').onclick = showMeds;
+  document.getElementById('goTeam').onclick = showTeam;
   document.getElementById('edit').onclick = showProfile;
   document.getElementById('scan').onclick = showScan;
   document.getElementById('codeForm').onsubmit = e => { e.preventDefault(); const c = document.getElementById('code').value.replace(/\D/g,''); if(c) lookup(c); };
@@ -209,6 +224,78 @@ function analyse(p){
   const rank = {no:3, warn:2, ok:1};
   let lvl = out.length ? out.reduce((m, r) => rank[r.lvl] > rank[m] ? r.lvl : m, 'ok') : (incomplete ? 'unk' : 'ok');
   return {lvl, reasons:out, incomplete};
+}
+
+/* ---------- Rappels de traitement (stockés sur le téléphone) ---------- */
+const load = (k, d) => { try{ const x = JSON.parse(localStorage.getItem(k) || 'null'); return x ?? d; }catch(e){ return d; } };
+const save = (k, x) => { try{ localStorage.setItem(k, JSON.stringify(x)); }catch(e){} };
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+function getMeds(){
+  let m = load('gm_meds', null);
+  if(!m){
+    m = [];
+    P.treats.forEach(t => { if(t === 'Tacrolimus' || t === 'Ciclosporine'){ m.push({name:t, time:'08:00'}, {name:t, time:'20:00'}); } else m.push({name:t, time:'08:00'}); });
+    m = m.map((x, i) => ({...x, id:'m' + Date.now() + i}));
+    save('gm_meds', m);
+  }
+  return m.sort((a, b) => a.time.localeCompare(b.time));
+}
+function takenToday(){ const t = load('gm_taken', {}); return t[today()] || []; }
+function setTaken(id, on){ const t = load('gm_taken', {}); const d = today(); const l = t[d] || []; t[d] = on ? l.concat(id) : l.filter(x => x !== id); Object.keys(t).filter(k => k < d).sort().slice(0, -30).forEach(k => delete t[k]); save('gm_taken', t); }
+function nextMedLine(){
+  const m = getMeds(), tk = takenToday();
+  const left = m.filter(x => !tk.includes(x.id));
+  if(!m.length) return 'Aucun rappel pour l\'instant';
+  if(!left.length) return 'Toutes les prises du jour sont faites';
+  return 'Prochaine prise : ' + left[0].name + ' à ' + left[0].time.replace(':', 'h');
+}
+function showMeds(){
+  stopScan();
+  const m = getMeds(), tk = takenToday();
+  v.innerHTML = `<h1>Rappels de traitement</h1><p class="mut">Aujourd'hui. Coche chaque prise. Les doses sont celles de ton ordonnance.</p>
+  <div style="display:flex;flex-direction:column;gap:8px">${m.length ? m.map(x => `<div class="med"><span class="t">${esc(x.time.replace(':','h'))}</span><span style="flex:1;font-weight:600">${esc(x.name)}</span><button class="del" data-del="${esc(x.id)}" aria-label="Supprimer ${esc(x.name)} à ${esc(x.time)}">Suppr.</button><button class="box" data-id="${esc(x.id)}" aria-pressed="${tk.includes(x.id)}" aria-label="${esc(x.name)} à ${esc(x.time)} pris">${tk.includes(x.id) ? '✓' : ''}</button></div>`).join('') : '<p class="mut">Aucun rappel. Ajoute ta première prise ci-dessous.</p>'}</div>
+  <form id="addMed" class="card"><h3>Ajouter une prise</h3><label class="f" for="mName">Médicament<input type="text" id="mName" required placeholder="Ex. Tacrolimus"></label><label class="f" for="mTime">Heure<input type="time" id="mTime" required value="08:00"></label><button class="btn">Ajouter</button></form>
+  <p class="mut">Dans ce prototype, les rappels s'affichent dans l'appli. Dans la vraie appli, le téléphone sonnera à l'heure de chaque prise, même appli fermée, et un proche pourra aussi recevoir le rappel.</p>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  v.querySelectorAll('.box').forEach(b => b.onclick = () => { setTaken(b.dataset.id, b.getAttribute('aria-pressed') !== 'true'); showMeds(); });
+  v.querySelectorAll('.del').forEach(b => b.onclick = () => { save('gm_meds', getMeds().filter(x => x.id !== b.dataset.del)); showMeds(); });
+  document.getElementById('addMed').onsubmit = e => { e.preventDefault(); const n = document.getElementById('mName').value.trim(), t = document.getElementById('mTime').value; if(!n || !t) return; save('gm_meds', getMeds().concat({id:'m' + Date.now(), name:n, time:t})); showMeds(); };
+  document.getElementById('back').onclick = showHome;
+}
+
+/* ---------- Mon équipe médicale (coordonnées sur le téléphone, résumé envoyé par le patient lui-même) ---------- */
+const VLABEL = {ok:'Autorisé', warn:'Déconseillé', no:'Interdit', unk:'Infos incomplètes'};
+function summary(){
+  const m = getMeds(), tk = takenToday();
+  const c = getCache();
+  const recent = Object.values(c).sort((a, b) => b.t - a.t).slice(0, 10);
+  const lines = ['Résumé Greffe & Moi du ' + new Date().toLocaleDateString('fr-FR'), '', 'Profil : ' + profileLine(), '',
+    'Prises du jour : ' + (m.length ? m.map(x => x.time.replace(':','h') + ' ' + x.name + (tk.includes(x.id) ? ' (prise)' : ' (pas encore prise)')).join(' ; ') : 'aucun rappel enregistré'), '',
+    'Derniers produits scannés :'];
+  if(recent.length) recent.forEach(r => lines.push('- ' + (r.p.product_name_fr || r.p.product_name || r.p.code) + ' : ' + VLABEL[analyse(r.p).lvl]));
+  else lines.push('- aucun pour l\'instant');
+  lines.push('', 'Verdicts calculés avec des règles d\'exemple non validées médicalement.');
+  return lines.join('\n');
+}
+function showTeam(){
+  stopScan();
+  const t = load('gm_team', {service:'', name:'', phone:'', email:''});
+  const sum = summary();
+  const tel = t.phone.replace(/[^\d+]/g, '');
+  v.innerHTML = `<h1>Mon équipe médicale</h1>
+  <form id="team" class="card"><h3>Coordonnées</h3>
+  <label class="f" for="tS">Service<input type="text" id="tS" value="${esc(t.service)}" placeholder="Ex. Service de transplantation rénale"></label>
+  <label class="f" for="tN">Contact<input type="text" id="tN" value="${esc(t.name)}" placeholder="Ex. infirmière de coordination"></label>
+  <label class="f" for="tP">Téléphone<input type="tel" id="tP" value="${esc(t.phone)}"></label>
+  <label class="f" for="tE">E-mail<input type="email" id="tE" value="${esc(t.email)}"></label>
+  <button class="btn alt">Enregistrer</button><p class="mut" id="tMsg"></p></form>
+  ${tel ? `<a class="btn" href="tel:${esc(tel)}" style="text-decoration:none">Appeler ${esc(t.phone)}</a>` : ''}
+  <div class="card"><h3>Résumé à envoyer</h3><p class="mut">Tu choisis quand et à qui l'envoyer. Il ne part jamais sans toi.</p><div class="sum" id="sum">${esc(sum)}</div>
+  <div class="row"><button class="btn alt" id="copy">Copier</button>${t.email ? `<a class="btn" style="text-decoration:none" href="mailto:${esc(t.email)}?subject=${encodeURIComponent('Mon suivi alimentaire Greffe & Moi')}&body=${encodeURIComponent(sum)}">Envoyer par e-mail</a>` : ''}</div><p class="mut" id="cMsg"></p></div>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  document.getElementById('team').onsubmit = e => { e.preventDefault(); save('gm_team', {service:document.getElementById('tS').value.trim(), name:document.getElementById('tN').value.trim(), phone:document.getElementById('tP').value.trim(), email:document.getElementById('tE').value.trim()}); showTeam(); document.getElementById('tMsg').textContent = 'Coordonnées enregistrées sur ce téléphone.'; };
+  document.getElementById('copy').onclick = async () => { const msg = document.getElementById('cMsg'); try{ await navigator.clipboard.writeText(sum); msg.textContent = 'Résumé copié : colle-le dans un message ou un e-mail.'; }catch(e){ msg.textContent = 'La copie n\'a pas marché : sélectionne le texte du résumé à la main.'; } };
+  document.getElementById('back').onclick = showHome;
 }
 
 /* ---------- Plat fait maison : mêmes règles d'exemple, appliquées à la liste d'ingrédients ---------- */
