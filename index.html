@@ -118,7 +118,7 @@ function showProfile(){
   const del = document.getElementById('delP');
   if(del) del.onclick = () => {
     if(del.dataset.ok !== '1'){ del.dataset.ok = '1'; del.textContent = 'Confirmer la suppression'; document.getElementById('delMsg').textContent = 'Le profil, ses rappels et ses contacts seront effacés de ce téléphone.'; return; }
-    ['gm_meds','gm_taken','gm_team','gm_rdv'].forEach(b => { try{ localStorage.removeItem(K(b)); }catch(e){} });
+    ['gm_meds','gm_taken','gm_team','gm_rdv','gm_log','gm_q'].forEach(b => { try{ localStorage.removeItem(K(b)); }catch(e){} });
     PROFILES = PROFILES.filter(x => x !== P); P = PROFILES[0]; saveProfile(); showHome();
   };
 }
@@ -129,7 +129,7 @@ function showHome(){
   v.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px"><p class="mut">Profil actif</p><div class="chips">${PROFILES.map(x => `<button class="chip" data-pid="${esc(x.id)}" aria-pressed="${x === P}">${esc(x.name || 'Sans nom')}</button>`).join('')}<button class="chip" id="addP" aria-label="Ajouter un profil">+ Ajouter</button></div><p style="font-weight:600;color:var(--g)">${esc(profileLine())}</p><div><button class="chip" id="edit">Modifier ce profil</button></div></div>
   <p class="mut" id="net"></p>
   <div id="rdvAlert"></div>
-  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goFridge" style="grid-column:1 / -1"><b>Mon frigo</b><span class="mut" id="fridgeInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
+  <div class="tiles"><button class="tile" id="goList" style="grid-column:1 / -1"><b>Liste de courses</b><span class="mut" id="listInfo"></span></button><button class="tile" id="goLog"><b>Mon carnet</b><span class="mut" id="logInfo"></span></button><button class="tile" id="goQ"><b>Questions au médecin</b><span class="mut" id="qInfo"></span></button><button class="tile" id="goFridge" style="grid-column:1 / -1"><b>Mon frigo</b><span class="mut" id="fridgeInfo"></span></button><button class="tile" id="goRdv" style="grid-column:1 / -1"><b>Rendez-vous</b><span class="mut" id="nextRdv"></span></button><button class="tile" id="goMeds"><b>Rappels traitement</b><span class="mut" id="nextMed"></span></button><button class="tile" id="goTeam"><b>Équipe médicale</b><span class="mut">Contact et résumé à envoyer</span></button></div>
   <button class="btn big" id="scan"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scanner un code-barres</button>
   <form id="codeForm" class="card"><label for="code" style="font-weight:600">Ou tape le numéro du code-barres</label><div class="row"><input type="text" id="code" inputmode="numeric" placeholder="Ex. 3017620422003" autocomplete="off"><button class="btn" style="width:auto">OK</button></div></form>
   <button class="btn alt" id="goMenu">Au restaurant : vérifier un menu</button>
@@ -143,6 +143,9 @@ function showHome(){
   document.getElementById('goRdv').onclick = showRdv;
   document.getElementById('goList').onclick = showList;
   document.getElementById('goFridge').onclick = showFridge;
+  document.getElementById('goLog').onclick = showLog;
+  document.getElementById('goQ').onclick = showQ;
+  { const lg = load(K('gm_log'), []); document.getElementById('logInfo').textContent = lg.length ? 'Dernière mesure le ' + fmtDate(lg[lg.length-1].date) : 'Poids, tension, glycémie'; const q = load(K('gm_q'), []).filter(x => !x.done).length; document.getElementById('qInfo').textContent = q ? q + ' question(s) à poser' : 'À noter au fil des jours'; }
   { const F = fridgeItems(); const urgent = F.filter(x => x.left <= 1); document.getElementById('fridgeInfo').textContent = F.length ? F.length + ' produit(s) suivi(s)' + (urgent.length ? ', ' + urgent.length + ' à finir ou jeter vite' : '') : 'Suivre les produits ouverts';
     document.getElementById('rdvAlert').innerHTML += urgent.map(x => `<p class="alert" style="background:#FBE4E2;color:#7A1A14">${x.left < 0 ? 'Dépassé' : x.left === 0 ? 'Dernier jour' : 'À finir demain'} : ${esc(x.name)}${x.left < 0 ? ', à jeter' : ''}.</p>`).join(''); }
   { const L = load('gm_list', []); const todo = L.filter(x => !x.done).length; const bad = L.filter(x => !x.done && itemCheck(x).lvl === 'no').length; document.getElementById('listInfo').textContent = L.length ? todo + ' article(s) à acheter' + (bad ? ', dont ' + bad + ' interdit(s) pour quelqu\'un' : '') : 'Prépare tes courses à la maison'; }
@@ -371,6 +374,60 @@ function showFridge(){
   document.getElementById('back').onclick = showHome;
 }
 
+/* ---------- Carnet de santé (mesures notées par le patient, sans interprétation) ---------- */
+const num = x => { const n = Number(String(x).replace(',', '.')); return isFinite(n) && String(x).trim() !== '' ? n : null; };
+const fr = n => String(n).replace('.', ',');
+function lastVals(){
+  const lg = load(K('gm_log'), []), o = {};
+  for(const e of lg){ if(e.w != null) o.w = e; if(e.sys != null) o.t = e; if(e.g != null) o.g = e; }
+  return o;
+}
+function weightChart(lg){
+  const pts = lg.filter(e => e.w != null).slice(-12); if(pts.length < 2) return '';
+  const W = 320, H = 90, ws = pts.map(e => e.w), mn = Math.min(...ws), mx = Math.max(...ws), sp = (mx - mn) || 1;
+  const xy = pts.map((e, i) => [Math.round(10 + i * (W - 20) / (pts.length - 1)), Math.round(H - 14 - (e.w - mn) / sp * (H - 28))]);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Évolution du poids : de ${fr(pts[0].w)} à ${fr(pts[pts.length-1].w)} kg"><polyline fill="none" stroke="#0F4C45" stroke-width="2.5" stroke-linejoin="round" points="${xy.map(p => p.join(',')).join(' ')}"/>${xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="#F2A65A"/>`).join('')}<text x="10" y="${H-1}" font-size="11" fill="#4F5D59">${esc(fmtDate(pts[0].date))}</text><text x="${W-10}" y="${H-1}" font-size="11" fill="#4F5D59" text-anchor="end">${esc(fmtDate(pts[pts.length-1].date))}</text></svg>`;
+}
+function showLog(){
+  stopScan();
+  const lg = load(K('gm_log'), []), lv = lastVals();
+  const inp = (id, lab, ph) => `<label class="f" for="${id}" style="flex:1">${lab}<input type="text" inputmode="decimal" id="${id}" placeholder="${ph}" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label>`;
+  v.innerHTML = `<h1>Mon carnet${P.name ? ' : ' + esc(P.name) : ''}</h1>
+  <div class="tiles"><div class="card"><span class="mut">Poids</span><b style="font:800 22px Manrope">${lv.w ? fr(lv.w.w) + ' kg' : '–'}</b></div><div class="card"><span class="mut">Tension</span><b style="font:800 22px Manrope">${lv.t ? fr(lv.t.sys) + ' / ' + fr(lv.t.dia) : '–'}</b></div><div class="card" style="grid-column:1 / -1"><span class="mut">Glycémie</span><b style="font:800 22px Manrope">${lv.g ? fr(lv.g.g) + ' g/L' : '–'}</b></div></div>
+  ${weightChart(lg) ? `<div class="card"><h3>Évolution du poids</h3>${weightChart(lg)}</div>` : ''}
+  <form id="addLog" class="card"><h3>Nouvelle mesure</h3><p class="mut">Remplis seulement ce que tu as mesuré.</p>
+  <label class="f" for="lDate">Date<input type="date" id="lDate" value="${dayPlus(0)}" max="${dayPlus(0)}" style="min-height:52px;border-radius:16px;border:1.5px solid #CFD8D3;padding:0 12px;font:16px Inter;width:100%"></label>
+  <div class="row">${inp('lW','Poids (kg)','Ex. 68,5')}${inp('lG','Glycémie (g/L)','Ex. 1,05')}</div>
+  <div class="row">${inp('lS','Tension : haut','Ex. 13')}${inp('lD','Tension : bas','Ex. 8')}</div>
+  <label class="f" for="lN">Note (facultatif)<input type="text" id="lN" placeholder="Ex. mesuré au réveil"></label>
+  <button class="btn">Enregistrer</button><p class="err" id="lErr"></p></form>
+  <div style="display:flex;flex-direction:column;gap:8px">${lg.slice().reverse().slice(0, 15).map(e => `<div class="med"><span class="t" style="font-size:14px;width:64px">${esc(fmtDate(e.date))}</span><span style="flex:1;font-size:14px">${[e.w != null ? fr(e.w) + ' kg' : '', e.sys != null ? 'tension ' + fr(e.sys) + '/' + fr(e.dia) : '', e.g != null ? 'glycémie ' + fr(e.g) + ' g/L' : ''].filter(Boolean).map(esc).join(' · ')}${e.note ? '<br><span class="mut">' + esc(e.note) + '</span>' : ''}</span><button class="del" data-ldel="${esc(e.id)}" aria-label="Supprimer cette mesure">Suppr.</button></div>`).join('')}</div>
+  <p class="warnbox">L'appli enregistre tes mesures sans les interpréter. Pour savoir si une valeur est normale pour toi, demande à ton équipe médicale.</p>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  document.getElementById('addLog').onsubmit = e => { e.preventDefault();
+    const x = {id:'l' + Date.now(), date:document.getElementById('lDate').value || dayPlus(0), w:num(document.getElementById('lW').value), g:num(document.getElementById('lG').value), sys:num(document.getElementById('lS').value), dia:num(document.getElementById('lD').value), note:document.getElementById('lN').value.trim()};
+    if((x.sys == null) !== (x.dia == null)){ document.getElementById('lErr').textContent = 'Pour la tension, remplis le chiffre du haut et celui du bas.'; return; }
+    if(x.w == null && x.g == null && x.sys == null){ document.getElementById('lErr').textContent = 'Remplis au moins une mesure.'; return; }
+    save(K('gm_log'), load(K('gm_log'), []).concat(x).sort((a, b) => a.date.localeCompare(b.date))); showLog(); };
+  v.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { save(K('gm_log'), load(K('gm_log'), []).filter(x => x.id !== b.dataset.ldel)); showLog(); });
+  document.getElementById('back').onclick = showHome;
+}
+
+/* ---------- Questions au médecin ---------- */
+function showQ(){
+  stopScan();
+  const Q = load(K('gm_q'), []);
+  v.innerHTML = `<h1>Questions au médecin</h1><p class="mut">Note tes questions au fil des jours. Elles sont ajoutées au résumé pour l'équipe, et tu les coches une fois posées.</p>
+  <form id="addQ" class="card"><label for="qText" style="font-weight:600">Nouvelle question</label><textarea id="qText" rows="2" placeholder="Ex. Est-ce que je peux manger des sushis cuits ?" style="border-radius:16px;border:1.5px solid #CFD8D3;padding:12px 16px;font:16px Inter,sans-serif;width:100%"></textarea><button class="btn">Ajouter</button></form>
+  <div style="display:flex;flex-direction:column;gap:8px">${Q.length ? Q.map(q => `<div class="med" style="${q.done ? 'opacity:.55' : ''}"><button class="box" data-qdone="${esc(q.id)}" aria-pressed="${!!q.done}" aria-label="Question posée">${q.done ? '✓' : ''}</button><span style="flex:1;${q.done ? 'text-decoration:line-through' : ''}">${esc(q.text)}</span><button class="del" data-qdel="${esc(q.id)}" aria-label="Supprimer cette question">Suppr.</button></div>`).join('') : '<p class="mut">Aucune question pour l\'instant.</p>'}</div>
+  <button class="btn alt" id="back">Retour à l'accueil</button>`;
+  const upd = f => { save(K('gm_q'), f(load(K('gm_q'), []))); showQ(); };
+  document.getElementById('addQ').onsubmit = e => { e.preventDefault(); const t = document.getElementById('qText').value.trim(); if(t) upd(l => l.concat({id:'q' + Date.now(), text:t})); };
+  v.querySelectorAll('[data-qdone]').forEach(b => b.onclick = () => upd(l => l.map(x => x.id === b.dataset.qdone ? {...x, done:!x.done} : x)));
+  v.querySelectorAll('[data-qdel]').forEach(b => b.onclick = () => upd(l => l.filter(x => x.id !== b.dataset.qdel)));
+  document.getElementById('back').onclick = showHome;
+}
+
 /* ---------- Rendez-vous et prises de sang (stockés sur le téléphone) ---------- */
 const dayPlus = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const MOIS = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
@@ -417,6 +474,8 @@ function summary(){
   const lines = ['Résumé Greffe & Moi du ' + new Date().toLocaleDateString('fr-FR') + ' : ' + (P.name || 'profil'), '', 'Profil : ' + profileLine(), '',
     'Prises du jour : ' + (m.length ? m.map(x => x.time.replace(':','h') + ' ' + x.name + (tk.includes(x.id) ? ' (prise)' : ' (pas encore prise)')).join(' ; ') : 'aucun rappel enregistré'), '',
     'Prochains rendez-vous : ' + (getRdv().length ? getRdv().slice(0, 3).map(r => fmtDate(r.date) + ' ' + r.time.replace(':','h') + ' ' + r.type).join(' ; ') : 'aucun'), '',
+    'Dernières mesures : ' + (() => { const lv = lastVals(); const a = []; if(lv.w) a.push('poids ' + fr(lv.w.w) + ' kg (' + fmtDate(lv.w.date) + ')'); if(lv.t) a.push('tension ' + fr(lv.t.sys) + '/' + fr(lv.t.dia) + ' (' + fmtDate(lv.t.date) + ')'); if(lv.g) a.push('glycémie ' + fr(lv.g.g) + ' g/L (' + fmtDate(lv.g.date) + ')'); return a.length ? a.join(' ; ') : 'aucune'; })(), '',
+    'Questions : ' + (load(K('gm_q'), []).filter(q => !q.done).map(q => '\n- ' + q.text).join('') || 'aucune'), '',
     'Derniers produits scannés :'];
   if(recent.length) recent.forEach(r => lines.push('- ' + (r.p.product_name_fr || r.p.product_name || r.p.code) + ' : ' + VLABEL[analyse(r.p).lvl]));
   else lines.push('- aucun pour l\'instant');
