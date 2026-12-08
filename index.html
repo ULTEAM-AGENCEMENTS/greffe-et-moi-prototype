@@ -176,8 +176,10 @@ function showScan(){
   const msg = document.getElementById('scanMsg');
   if(!window.Html5Qrcode){ msg.innerHTML = '<span class="err">Le lecteur de code-barres n\'a pas pu se charger. Vérifie ta connexion, ou tape le numéro à la main.</span>'; return; }
   const F = Html5QrcodeSupportedFormats;
-  scanner = new Html5Qrcode('reader', {formatsToSupport:[F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose:false});
-  scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260, height:140}}, code => { stopScan(); lookup(code); }, () => {})
+  scanner = new Html5Qrcode('reader', {formatsToSupport:[F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose:false, experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+  const hint = setTimeout(() => { if(scanner) msg.innerHTML = 'Toujours rien ? Mets le code-barres bien à plat, dans la lumière, à 10-15 cm, et tiens le téléphone immobile. Sinon, <a href="#" id="typeCode">tape le numéro à la main</a>.'; const t = document.getElementById('typeCode'); if(t) t.onclick = e => { e.preventDefault(); stopScan(); showHome(); setTimeout(() => { const c = document.getElementById('code'); if(c) c.focus(); }, 50); }; }, 8000);
+  const box = (w, h) => ({width: Math.max(200, Math.floor(w * 0.9)), height: Math.max(100, Math.floor(Math.min(w, h) * 0.45))});
+  scanner.start({facingMode:'environment'}, {fps:15, qrbox:box, videoConstraints:{facingMode:'environment', width:{ideal:1920}, height:{ideal:1080}, advanced:[{focusMode:'continuous'}]}}, code => { clearTimeout(hint); stopScan(); lookup(code); }, () => {})
     .catch(() => { scanner = null; msg.innerHTML = '<span class="err">Impossible d\'ouvrir la caméra. Autorise l\'accès à la caméra pour ce site, ou tape le numéro à la main depuis l\'accueil.</span>'; });
 }
 
